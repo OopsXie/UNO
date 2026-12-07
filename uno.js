@@ -40,6 +40,8 @@ function buildDeck() {
     deck.push({ id: id++, color: null, value: 'wild' });
     deck.push({ id: id++, color: null, value: 'wild4' });
   }
+  // 4 张空白牌属于 112 张包装内容；官方说明用于替换缺牌或书写自定义规则，默认不加入标准抽牌堆。
+  for (let i = 0; i < 4; i++) deck.push({ id: id++, color: null, value: 'blank' });
   return deck;
 }
 
@@ -128,7 +130,7 @@ class UnoGame {
       return { ok: false, error: `至少 ${MIN_PLAYERS} 人才能开始` };
     }
 
-    this.deck = shuffle(buildDeck());
+    this.deck = shuffle(buildDeck().filter((card) => card.value !== 'blank'));
     this.discard = [];
     this.direction = 1;
     this.phase = 'playing';
