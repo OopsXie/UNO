@@ -501,6 +501,12 @@ function renderGame() {
   players.className = 'game-players';
   (game.players || []).forEach((p) => players.appendChild(createPlayerTile(p, { isTurn: p.id === game.currentTurnId })));
   stage.appendChild(players);
+  if ((game.spectators || []).length) {
+    const spectators = document.createElement('div');
+    spectators.className = 'game-subtitle';
+    spectators.textContent = '观战中：' + game.spectators.map(p => p.nickname + (p.connected ? '' : '（离线）')).join('、');
+    stage.appendChild(spectators);
+  }
 
   const board = document.createElement('div');
   board.className = 'game-board';
