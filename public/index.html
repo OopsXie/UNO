@@ -102,7 +102,7 @@
     <button id="btn-rules-lobby">规则</button>
   </div>
   <div class="title">房间大厅</div>
-  <canvas id="lobby-canvas" width="600" height="480"></canvas>
+  <div id="lobby-stage" class="lobby-stage" aria-live="polite"></div>
   <div class="actions">
     <button id="btn-start" disabled>开始游戏</button>
     <span id="lobby-wait" class="hidden">等待房主开始游戏...</span>
@@ -116,10 +116,11 @@
     <button id="btn-leave-game">退出房间</button>
     <button id="btn-rules-game">规则</button>
   </div>
-  <canvas id="game-canvas" width="960" height="600"></canvas>
+  <div id="game-stage" class="game-stage" aria-live="polite"></div>
   <div class="actions">
     <button id="btn-draw">摸牌</button>
-    <button id="btn-uno">UNO</button>
+    <button id="btn-uno" disabled>UNO</button>
+    <button id="btn-catch-uno" class="hidden">抓 UNO</button>
     <button id="btn-pass" class="hidden">不出（过）</button>
     <span id="turn-hint" class="hint"></span>
   </div>
@@ -770,5 +771,6 @@ function loop() {
 connect();
 loop();
 </script>
+<div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
 </body>
 </html>
