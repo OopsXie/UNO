@@ -208,3 +208,19 @@ body.sneaky .hand-panel { border-color:#ddd; }
   .hand-cards { min-height:120px; }
   .game-log { display:none; }
 }
+
+.lobby-seats { position:relative; display:block; height:300px; min-width:300px; }
+.lobby-seat { position:absolute; transform:translate(-50%,-50%); width:104px; }
+.lobby-table-core {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:142px; height:142px; border-radius:50%; display:grid; place-items:center;
+  border:1px solid rgba(226,232,240,.15); background:rgba(148,163,184,.08);
+  color:#cbd5e1; font-size:13px; letter-spacing:.5px;
+}
+body.sneaky .lobby-table-core { background:#fafafa; border-color:#ddd; color:#555; }
+@media(max-width:640px) {
+  .lobby-seats { height:300px; }
+  .lobby-seat { width:82px; }
+  .lobby-seat .player-avatar { width:46px; height:46px; }
+  .lobby-table-core { width:104px; height:104px; font-size:11px; }
+}
