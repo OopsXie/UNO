@@ -1,0 +1,102 @@
+/* UNO LAN — modern, restrained desktop UI */
+:root {
+  color-scheme: dark;
+  --ui-bg: #111827;
+  --ui-panel: #1f2937;
+  --ui-panel-2: #273449;
+  --ui-line: rgba(226,232,240,.12);
+  --ui-text: #f3f4f6;
+  --ui-muted: #9ca3af;
+  --ui-accent: #d94b45;
+}
+html, body { min-width: 320px; background: var(--ui-bg); color: var(--ui-text); }
+body { background: radial-gradient(ellipse at 50% 42%, #202d3b 0%, #151e2b 54%, #101722 100%); }
+.screen { padding: 76px 24px 88px; }
+#screen-join { background: transparent; }
+#screen-join h1 { color: #f5f5f4; font-size: clamp(42px, 6vw, 58px); letter-spacing: 5px; }
+#screen-join .sub { color: var(--ui-muted); margin: 10px 0 30px; }
+.join-box {
+  width: min(360px, calc(100vw - 40px));
+  padding: 28px;
+  background: rgba(31,41,55,.92);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0,0,0,.22);
+}
+.join-box label { color: #d1d5db; }
+.join-box input {
+  padding: 12px 13px; border-radius: 9px;
+  border: 1px solid #465365; background: #111827; color: #f9fafb;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.join-box input:focus { border-color: #aab5c3; box-shadow: 0 0 0 3px rgba(148,163,184,.12); }
+.join-box .tip { color: #8793a3; }
+button.btn, .topbar button, .actions button, .modal-close {
+  font-family: inherit; transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.btn-primary, #btn-start { background: var(--ui-accent); color: white; border-radius: 9px; }
+.btn-primary:hover, #btn-start:hover { background: #c63e39; }
+.topbar { top: 18px; left: 18px; gap: 7px; }
+.topbar button {
+  padding: 8px 13px; border: 1px solid var(--ui-line);
+  border-radius: 8px; background: rgba(31,41,55,.86); color: #d1d5db;
+  backdrop-filter: blur(8px);
+}
+.topbar button:hover { background: #344256; border-color: rgba(226,232,240,.22); }
+.title { top: 20px; color: #f3f4f6; font-size: 18px; font-weight: 650; letter-spacing: .3px; }
+#lobby-canvas, #game-canvas {
+  display: block; max-width: min(100%, 1120px); height: auto;
+  border: 1px solid rgba(226,232,240,.08); border-radius: 18px;
+  box-shadow: 0 20px 56px rgba(0,0,0,.2);
+}
+#lobby-canvas { width: min(600px, 92vw); }
+#game-canvas { width: min(960px, 94vw); }
+.actions {
+  bottom: 20px; gap: 9px; padding: 9px;
+  border: 1px solid var(--ui-line); border-radius: 12px;
+  background: rgba(31,41,55,.94); box-shadow: 0 10px 30px rgba(0,0,0,.2);
+  backdrop-filter: blur(10px);
+}
+.actions button {
+  padding: 10px 18px; border-radius: 8px; font-size: 14px;
+  border: 1px solid transparent;
+}
+#btn-draw { background: #334155; color: #f8fafc; }
+#btn-draw:hover { background: #475569; }
+#btn-uno { background: #e5b94b; color: #262626; }
+#btn-uno:hover { background: #f0c968; }
+#btn-pass { background: #475569; color: #fff; }
+#btn-start { padding: 11px 22px; }
+#lobby-wait, .hint { color: #cbd5e1; }
+.modal { background: rgba(5,10,18,.68); backdrop-filter: blur(5px); padding: 18px; }
+.modal-box {
+  width: min(520px, 100%); padding: 25px;
+  border: 1px solid var(--ui-line); border-radius: 14px;
+  background: #202b3a; box-shadow: 0 24px 70px rgba(0,0,0,.32);
+}
+.modal-box h3 { color: #f3f4f6; font-size: 18px; font-weight: 650; }
+.modal-box .rules { color: #cbd5e1; line-height: 1.9; }
+.modal-box .rules b { color: #fff; }
+.modal-close { background: #3b485a; color: white; }
+.color-btn { border-radius: 10px; }
+.color-btn:hover { transform: translateY(-2px); }
+body.sneaky { color-scheme: light; --ui-bg:#f5f5f4; --ui-text:#202124; --ui-muted:#666; background:#f5f5f4; color:#202124; }
+body.sneaky .screen { background: transparent; }
+body.sneaky .topbar button { background:#fff; color:#333; border-color:#ddd; }
+body.sneaky .actions { background:#fff; border-color:#ddd; }
+body.sneaky .title { color:#202124; }
+body.sneaky .modal-box { background:#fff; border-color:#ddd; }
+body.sneaky .modal-box h3 { color:#202124; }
+body.sneaky .modal-box .rules { color:#333; }
+body.sneaky .join-box { background:#fff; border-color:#ddd; box-shadow:0 12px 34px rgba(0,0,0,.08); }
+body.sneaky .join-box input { background:#fff; color:#222; border-color:#ccc; }
+body.sneaky #screen-join h1 { color:#222; }
+body.sneaky #screen-join .sub { color:#666; }
+@media (max-width: 640px) {
+  .screen { padding: 64px 10px 88px; }
+  .topbar { top: 10px; left: 10px; }
+  .topbar button { padding: 7px 9px; font-size: 12px; }
+  .actions { bottom: 10px; max-width: calc(100vw - 20px); flex-wrap: wrap; justify-content: center; }
+  #game-canvas { width: 100%; }
+  #lobby-canvas { width: 100%; }
+}
