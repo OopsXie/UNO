@@ -14,7 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
       - run: npm install
       - run: node --check server.js
       - run: node --check uno.js
@@ -22,11 +21,10 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
           html = Path('public/index.html').read_text(encoding='utf-8')
-          scripts = re.findall(r'<script>([\\s\\S]*?)</script>', html)
-          assert scripts, 'No inline browser script found'
-          Path('/tmp/uno-client.js').write_text(scripts[-1], encoding='utf-8')
+          assert '<script>' in html and '</script>' in html, 'No inline browser script found'
+          script = html.split('<script>', 1)[1].split('</script>', 1)[0]
+          Path('/tmp/uno-client.js').write_text(script, encoding='utf-8')
           PY
           node --check /tmp/uno-client.js
       - run: npm test
