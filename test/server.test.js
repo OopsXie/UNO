@@ -47,11 +47,11 @@ const clients = [];
 
 async function openClient() {
   const ws = new WebSocket('ws://127.0.0.1:' + port);
+  const client = new Client(ws); // attach message listener before the server can send welcome
   await new Promise((resolve, reject) => {
     ws.once('open', resolve);
     ws.once('error', reject);
   });
-  const client = new Client(ws);
   clients.push(client);
   await client.wait('welcome');
   return client;
