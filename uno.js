@@ -290,6 +290,7 @@ class UnoGame {
     }
 
     if (player.id !== this.currentPlayer?.id) return { ok: false, error: '还没轮到你' };
+    if (this.unoWindow && this.unoWindow.playerId !== playerId) this.unoWindow = null;
     if (this.pendingColor) return { ok: false, error: '请先选择颜色' };
 
     const card = player.hand.find((c) => c.id === cardId);
@@ -381,6 +382,7 @@ class UnoGame {
     if (this.phase !== 'playing') return { ok: false, error: '游戏未开始' };
     const player = this.getPlayer(playerId);
     if (!player || player.id !== this.currentPlayer?.id) return { ok: false, error: '还没轮到你' };
+    if (this.unoWindow && this.unoWindow.playerId !== playerId) this.unoWindow = null;
     if (this.pendingColor) return { ok: false, error: '请先选择颜色' };
     if (this.pendingChallenge && this.pendingChallenge.challengerId === playerId) {
       return { ok: false, error: '请先选择质疑或接受惩罚' };
@@ -407,6 +409,7 @@ class UnoGame {
   /** 摸牌后选择不出，过 */
   pass(playerId) {
     if (this.awaitingDrawPlay !== playerId) return { ok: false, error: '无此操作' };
+    if (this.unoWindow && this.unoWindow.playerId !== playerId) this.unoWindow = null;
     this.awaitingDrawPlay = null;
     this.lastDrawnCardId = null;
     this.advanceTurn();
@@ -425,6 +428,7 @@ class UnoGame {
 
   drawCards(playerIndex, count) {
     const player = this.players[playerIndex];
+    if (player) player.saidUno = false;
     for (let i = 0; i < count; i++) {
       player.hand.push(this.ensureDeck().pop());
     }
@@ -433,7 +437,6 @@ class UnoGame {
   // ==================== 回合推进 ====================
 
   advanceTurn() {
-    this.unoWindow = null; // 关闭 UNO 举报窗口
     this.currentTurn = this.nextIndex(this.currentTurn);
     this.currentColor = this.effectiveColor(this.topCard);
     this.setTurnDeadline();
