@@ -234,6 +234,7 @@ function handleMessage(ws, msg) {
       if (!lobbyPlayers.find((p) => p.id === ws.id)?.isHost) {
         return sendError(ws, '只有房主才能开始下一局');
       }
+      if (!game || game.phase !== 'ended') return sendError(ws, '本局尚未结束');
       const r = startGame();
       if (!r.ok) sendError(ws, r.error);
       break;
