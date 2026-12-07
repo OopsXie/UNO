@@ -186,7 +186,7 @@ function handleMessage(ws, msg) {
       if (lobbyPlayers.some((p) => p.nickname === nickname)) return sendError(ws, '该昵称已被使用，请换一个');
 
       const isSpectator = !!(game && game.phase === 'playing');
-      if (!isSpectator && lobbyPlayers.length >= MAX_PLAYERS) return sendError(ws, '房间已满，暂时无法加入');
+      if (lobbyPlayers.length >= MAX_PLAYERS) return sendError(ws, '房间座位已满，暂时无法加入');
 
       const player = {
         id: crypto.randomUUID(),
