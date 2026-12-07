@@ -1,0 +1,30 @@
+name: UNO LAN checks
+
+on:
+  push:
+    branches: [main, 'feature/**', 'ui/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: node --check server.js
+      - run: node --check uno.js
+      - name: Check browser JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          html = Path('public/index.html').read_text(encoding='utf-8')
+          assert '<script>' in html and '</script>' in html, 'No inline browser script found'
+          script = html.split('<script>', 1)[1].split('</script>', 1)[0]
+          Path('/tmp/uno-client.js').write_text(script, encoding='utf-8')
+          PY
+          node --check /tmp/uno-client.js
+      - run: npm test

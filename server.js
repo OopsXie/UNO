@@ -12,6 +12,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { UnoGame, COLORS, MAX_PLAYERS, NICKNAME_MAX_LENGTH } = require('./uno');
 
@@ -53,6 +54,7 @@ function getRoomState() {
       nickname: p.nickname,
       isHost: p.isHost,
       connected: p.connected,
+      isSpectator: !!(game && !game.getPlayer(p.id)),
     })),
     maxPlayers: MAX_PLAYERS,
     phase: game ? game.phase : 'lobby',
@@ -79,8 +81,11 @@ function broadcastRoom() {
 function broadcastGameState() {
   if (!game) return;
   for (const p of lobbyPlayers) {
-    if (p.ws.readyState === 1) {
-      p.ws.send(JSON.stringify(game.getStateFor(p.id)));
+    if (p.connected && p.ws && p.ws.readyState === 1) {
+      const state = game.getStateFor(p.id);
+      state.isSpectator = !game.getPlayer(p.id);
+      state.spectators = lobbyPlayers.filter((x) => !game.getPlayer(x.id)).map((x) => ({ id: x.id, nickname: x.nickname, connected: x.connected }));
+      p.ws.send(JSON.stringify(state));
     }
   }
 }
@@ -93,8 +98,12 @@ function sendReveal(ws, reveal) {
 /** 房主转移到下一位在线玩家 */
 function reassignHost() {
   const first = lobbyPlayers.find((p) => p.connected);
-  if (first && !lobbyPlayers.some((p) => p.isHost)) {
-    first.isHost = true;
+  if (first && !lobbyPlayers.some((p) => p.isHost)) first.isHost = true;
+  if (game) {
+    for (const gp of game.players) {
+      const lp = lobbyPlayers.find((p) => p.id === gp.id);
+      gp.isHost = !!lp?.isHost;
+    }
   }
 }
 
@@ -102,7 +111,7 @@ function reassignHost() {
 
 function startGame() {
   const players = lobbyPlayers
-    .filter((p) => p.connected)
+    .filter((p) => p.connected && (!game || game.phase !== 'playing'))
     .map((p) => ({ id: p.id, nickname: p.nickname, isHost: p.isHost }));
   if (players.length < 2) return { ok: false, error: '至少 2 人才能开始' };
 
@@ -117,35 +126,31 @@ function startGame() {
 // ==================== WebSocket 连接 ====================
 
 wss.on('connection', (ws) => {
-  ws.id = 'u' + Math.random().toString(36).slice(2, 10);
+  ws.id = null;
   ws.isHost = false;
   ws.connected = true;
   ws.nickname = null;
-
-  send(ws, { type: 'welcome', clientId: ws.id });
+  send(ws, { type: 'welcome' });
 
   ws.on('message', (raw) => {
     let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
+    try { msg = JSON.parse(raw.toString()); } catch { return; }
     handleMessage(ws, msg);
   });
 
   ws.on('close', () => {
-    // 掉线：保留座位，标记离线（游戏继续，超时自动处理）
     const p = lobbyPlayers.find((x) => x.id === ws.id);
-    if (p) {
-      p.connected = false;
-      if (p.isHost) {
-        p.isHost = false;
-        reassignHost();
-      }
-      broadcastRoom();
-      broadcastGameState();
+    // 旧连接延迟关闭时，不能把已经重连的新连接标记为离线。
+    if (!p || p.ws !== ws) return;
+    p.connected = false;
+    if (p.isHost) {
+      p.isHost = false;
+      reassignHost();
     }
+    const gp = game?.getPlayer(p.id);
+    if (gp) gp.connected = false;
+    broadcastRoom();
+    broadcastGameState();
   });
 });
 
@@ -155,40 +160,59 @@ function handleMessage(ws, msg) {
   const { type } = msg;
 
   switch (type) {
-    case 'join': {
-      const nickname = String(msg.nickname || '').trim();
-      if (!nickname) return sendError(ws, '昵称不能为空');
-      if (nickname.length > NICKNAME_MAX_LENGTH) {
-        return sendError(ws, `昵称不能超过 ${NICKNAME_MAX_LENGTH} 个字符`);
+    case 'resume': {
+      const token = String(msg.token || '');
+      const player = lobbyPlayers.find((p) => p.resumeToken === token);
+      if (!player) return sendError(ws, '重连凭证无效，请重新输入昵称加入房间');
+      if (player.ws && player.ws !== ws && player.ws.readyState === 1) {
+        try { player.ws.close(4001, 'reconnected elsewhere'); } catch {}
       }
-      if (lobbyPlayers.some((p) => p.nickname === nickname && p.connected)) {
-        return sendError(ws, '该昵称已被使用，请换一个');
-      }
-      if (lobbyPlayers.filter((p) => p.connected).length >= MAX_PLAYERS) {
-        return sendError(ws, '房间已满，暂时无法加入');
-      }
-
-      const player = {
-        id: ws.id,
-        nickname,
-        isHost: !lobbyPlayers.some((p) => p.isHost),
-        connected: true,
-        ws,
-      };
-      ws.nickname = nickname;
-      lobbyPlayers.push(player);
-
-      send(ws, { type: 'joined', player: { id: player.id, nickname, isHost: player.isHost } });
+      player.ws = ws;
+      player.connected = true;
+      ws.id = player.id;
+      ws.nickname = player.nickname;
+      const gp = game?.getPlayer(player.id);
+      if (gp) gp.connected = true;
+      send(ws, { type: 'joined', player: { id: player.id, nickname: player.nickname, isHost: player.isHost }, resumeToken: player.resumeToken, resumed: true });
       broadcastRoom();
       broadcastGameState();
-      console.log(`[加入] ${nickname}（当前 ${lobbyPlayers.filter((p) => p.connected).length} 人在线）`);
       break;
     }
 
+    case 'join': {
+      const nickname = String(msg.nickname || '').trim();
+      if (!nickname) return sendError(ws, '昵称不能为空');
+      if (nickname.length > NICKNAME_MAX_LENGTH) return sendError(ws, `昵称不能超过 ${NICKNAME_MAX_LENGTH} 个字符`);
+      if (lobbyPlayers.some((p) => p.nickname === nickname)) return sendError(ws, '该昵称已被使用，请换一个');
+
+      const isSpectator = !!(game && game.phase === 'playing');
+      if (lobbyPlayers.length >= MAX_PLAYERS) return sendError(ws, '房间座位已满，暂时无法加入');
+
+      const player = {
+        id: crypto.randomUUID(),
+        nickname,
+        resumeToken: crypto.randomBytes(32).toString('hex'),
+        isHost: !isSpectator && !lobbyPlayers.some((p) => p.isHost),
+        connected: true,
+        ws,
+      };
+      ws.id = player.id;
+      ws.nickname = nickname;
+      lobbyPlayers.push(player);
+
+      send(ws, { type: 'joined', player: { id: player.id, nickname, isHost: player.isHost, isSpectator }, resumeToken: player.resumeToken, isSpectator });
+      broadcastRoom();
+      broadcastGameState();
+      console.log(`[${isSpectator ? '观战加入' : '加入'}] ${nickname}（当前 ${lobbyPlayers.filter((p) => p.connected).length} 人在线）`);
+      break;
+    }
     case 'leave': {
       const idx = lobbyPlayers.findIndex((p) => p.id === ws.id);
       if (idx === -1) break;
       const [left] = lobbyPlayers.splice(idx, 1);
+      const gp = game?.getPlayer(left.id);
+      // 对局中离开：保留该玩家本局座位并标记离线，下一局不再加入。
+      if (gp && game.phase === 'playing') gp.connected = false;
       if (left.isHost) reassignHost();
       broadcastRoom();
       broadcastGameState();
@@ -200,6 +224,7 @@ function handleMessage(ws, msg) {
       if (!ws.isHost && !lobbyPlayers.find((p) => p.id === ws.id)?.isHost) {
         return sendError(ws, '只有房主才能开始游戏');
       }
+      if (game?.phase === 'playing') return sendError(ws, '本局尚未结束');
       const r = startGame();
       if (!r.ok) sendError(ws, r.error);
       break;
@@ -209,6 +234,7 @@ function handleMessage(ws, msg) {
       if (!lobbyPlayers.find((p) => p.id === ws.id)?.isHost) {
         return sendError(ws, '只有房主才能开始下一局');
       }
+      if (!game || game.phase !== 'ended') return sendError(ws, '本局尚未结束');
       const r = startGame();
       if (!r.ok) sendError(ws, r.error);
       break;
@@ -256,6 +282,7 @@ function ensureGame(ws) {
     sendError(ws, '游戏未开始');
     return false;
   }
+  if (!game.getPlayer(ws.id)) { sendError(ws, '观战玩家不能参与本局，请等待下一局'); return false; }
   return true;
 }
 
@@ -350,7 +377,22 @@ setInterval(() => {
   const player = game.currentPlayer;
   if (!player) return;
 
-  // 超时自动摸 1 张，若可出则自动打出
+  // 离线玩家超时自动处理，避免等待选色、质疑或刚摸牌状态卡死。
+  if (game.pendingColor === player.id) {
+    game.chooseColor(player.id, COLORS[Math.floor(Math.random() * COLORS.length)]);
+    broadcastGameState();
+    return;
+  }
+  if (game.pendingChallenge && game.pendingChallenge.challengerId === player.id) {
+    game.acceptChallenge(player.id);
+    broadcastGameState();
+    return;
+  }
+  if (game.awaitingDrawPlay === player.id) {
+    game.pass(player.id);
+    broadcastGameState();
+    return;
+  }
   const r = game.draw(player.id);
   if (r.ok && r.canPlayDrawn) {
     const card = player.hand.find((c) => c.id === game.lastDrawnCardId);
