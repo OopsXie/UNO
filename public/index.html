@@ -204,19 +204,28 @@ const COLOR_CN = { red: '红', yellow: '黄', blue: '蓝', green: '绿' };
 const VALUE_CN = { draw2: '+2', reverse: '反转', skip: '跳过', wild: '万能', wild4: '万能+4' };
 
 // ==================== 连接 ====================
+let reconnectAttempts = 0;
+let pendingNickname = '';
 function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(proto + location.host);
-  ws.onopen = () => {};
+  ws.onopen = () => {
+    reconnectAttempts = 0;
+    const token = localStorage.getItem('uno-lan-resume-token');
+    if (token) send({ type: 'resume', token });
+    else if (pendingNickname) send({ type: 'join', nickname: pendingNickname });
+  };
   ws.onmessage = (e) => {
     let msg;
     try { msg = JSON.parse(e.data); } catch { return; }
     onMessage(msg);
   };
   ws.onclose = () => {
-    // 掉线提示
-    if (screen !== 'join') {
-      showError('连接已断开，请刷新页面重新加入');
+    if (screen !== 'join' && localStorage.getItem('uno-lan-resume-token')) {
+      showToast('连接中断，正在尝试重新连接…');
+      const delay = Math.min(1000 * Math.pow(2, reconnectAttempts++), 10000);
+      setTimeout(connect, delay);
     }
   };
 }
@@ -229,12 +238,14 @@ function send(obj) {
 function onMessage(msg) {
   switch (msg.type) {
     case 'welcome':
-      selfId = msg.clientId;
       break;
     case 'joined':
       myNickname = msg.player.nickname;
+      selfId = msg.player.id;
       isHost = msg.player.isHost;
+      if (msg.resumeToken) localStorage.setItem('uno-lan-resume-token', msg.resumeToken);
       showScreen('lobby');
+      if (msg.isSpectator || msg.player.isSpectator) showToast('本局已开始，你将以观战身份加入。');
       break;
     case 'roomUpdate':
       room = msg;
@@ -247,7 +258,8 @@ function onMessage(msg) {
     case 'error':
       lastError = msg.message;
       document.getElementById('join-error').textContent = msg.message;
-      alert(msg.message);
+      showToast(msg.message);
+      if (msg.message.includes('重连凭证无效')) localStorage.removeItem('uno-lan-resume-token');
       break;
     case 'revealHand':
       showReveal(msg);
@@ -269,6 +281,7 @@ function showError(text) {
 
 // ==================== 大厅 ====================
 function updateLobbyUI() {
+  isHost = !!(room?.players || []).find(p => p.id === selfId)?.isHost;
   const btn = document.getElementById('btn-start');
   const wait = document.getElementById('lobby-wait');
   if (isHost) {
@@ -283,373 +296,304 @@ function updateLobbyUI() {
   renderLobby();
 }
 
+function firstGlyph(name) {
+  return Array.from((name || '?').trim())[0] || '?';
+}
+
+function avatarColor(name) {
+  const palette = ['#52677f','#657b70','#8a6c5d','#6d6a87','#8a7652','#557b83','#7b6877','#65718a'];
+  let hash = 0;
+  for (const ch of (name || 'UNO')) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return palette[hash % palette.length];
+}
+
+function createPlayerTile(player, options = {}) {
+  const tile = document.createElement('div');
+  tile.className = 'player-tile';
+  const avatar = document.createElement('div');
+  avatar.className = 'player-avatar' +
+    (player.id === selfId ? ' is-self' : '') +
+    (options.isTurn ? ' is-turn' : '');
+  avatar.style.background = avatarColor(player.nickname);
+  avatar.textContent = firstGlyph(player.nickname);
+  tile.appendChild(avatar);
+
+  const name = document.createElement('div');
+  name.className = 'player-name';
+  name.textContent = player.nickname + (player.id === selfId ? '（我）' : '');
+  tile.appendChild(name);
+
+  const badges = document.createElement('div');
+  badges.className = 'player-badges';
+  if (player.isHost) {
+    const host = document.createElement('span');
+    host.className = 'player-badge host';
+    host.textContent = '♛ 房主';
+    badges.appendChild(host);
+  }
+  if (player.connected === false) {
+    const offline = document.createElement('span');
+    offline.className = 'player-badge offline';
+    offline.textContent = '离线';
+    badges.appendChild(offline);
+  }
+  if (player.saidUno) {
+    const uno = document.createElement('span');
+    uno.className = 'player-badge';
+    uno.textContent = 'UNO';
+    badges.appendChild(uno);
+  }
+  if (badges.childElementCount) tile.appendChild(badges);
+
+  if (typeof player.handCount === 'number') {
+    const meta = document.createElement('div');
+    meta.className = 'player-meta';
+    meta.textContent = player.handCount + ' 张手牌';
+    tile.appendChild(meta);
+  } else if (player.id === selfId) {
+    const meta = document.createElement('div');
+    meta.className = 'player-meta';
+    meta.textContent = '已加入';
+    tile.appendChild(meta);
+  }
+  return tile;
+}
+
 function renderLobby() {
-  const cv = document.getElementById('lobby-canvas');
-  const ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = sneaky ? '#ffffff' : '#0f172a';
-  ctx.fillRect(0, 0, W, H);
+  const stage = document.getElementById('lobby-stage');
+  if (!stage) return;
+  stage.replaceChildren();
+  const players = (room?.players || []);
+  const center = document.createElement('div');
+  center.className = 'lobby-center';
+  const logo = document.createElement('div');
+  logo.className = 'lobby-logo';
+  logo.textContent = 'UNO LAN';
+  center.appendChild(logo);
+  const count = document.createElement('div');
+  count.className = 'lobby-count';
+  count.textContent = players.filter(p => p.connected).length + ' / ' + (room?.maxPlayers || 10) + ' 位玩家在线';
+  center.appendChild(count);
+  stage.appendChild(center);
 
-  const players = (room?.players || []).filter((p) => p.connected);
-  const cx = W / 2, cy = H / 2 - 20;
-  const radius = 170;
-
-  // 中央圆
-  ctx.beginPath();
-  ctx.arc(cx, cy, 92, 0, Math.PI * 2);
-  ctx.fillStyle = sneaky ? '#f5f5f5' : 'rgba(255,255,255,.05)';
-  ctx.fill();
-  ctx.strokeStyle = sneaky ? '#ccc' : 'rgba(255,255,255,.2)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = sneaky ? '#000' : '#eab308';
-  ctx.font = '900 40px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('UNO', cx, cy - 6);
-  ctx.fillStyle = sneaky ? '#555' : '#94a3b8';
-  ctx.font = '15px sans-serif';
-  ctx.fillText((room?.players || []).filter(p=>p.connected).length + '/' + (room?.maxPlayers || 10), cx, cy + 28);
-
-  const n = Math.max(players.length, 1);
-  players.forEach((p, i) => {
-    const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    drawAvatar(ctx, x, y, 64, p.nickname, sneaky);
-    if (p.isHost) {
-      ctx.font = '22px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('👑', x, y - 40);
-    }
-    ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
-    ctx.font = '13px sans-serif';
-    ctx.textAlign = 'center';
-    const label = p.nickname + (p.id === selfId ? '（我）' : '');
-    ctx.fillText(label, x, y + 48);
-  });
+  const seats = document.createElement('div');
+  seats.className = 'lobby-seats';
+  players.forEach((p) => seats.appendChild(createPlayerTile(p)));
+  if (!players.length) {
+    const empty = document.createElement('div');
+    empty.className = 'game-subtitle';
+    empty.textContent = '等待玩家加入房间…';
+    seats.appendChild(empty);
+  }
+  stage.appendChild(seats);
 }
 
-// ==================== 像素头像 ====================
-function hashStr(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return h;
+function createUnoCard(card, playable, selected) {
+  const btn = document.createElement('button');
+  const wild = card.value === 'wild' || card.value === 'wild4';
+  const value = VALUE_CN[card.value] || card.value;
+  btn.type = 'button';
+  btn.className = 'uno-card' + (wild ? ' wild' : '') +
+    (playable ? ' playable' : ' not-playable') + (selected ? ' selected' : '');
+  btn.disabled = !playable;
+  btn.style.background = wild ? '#202124' : (COLOR_HEX[card.color] || '#64748b');
+  const corner = document.createElement('span');
+  corner.className = 'corner';
+  corner.textContent = wild ? (card.value === 'wild4' ? '+4' : 'W') : value;
+  btn.appendChild(corner);
+  const label = document.createElement('span');
+  label.className = 'card-value';
+  label.textContent = wild ? (card.value === 'wild4' ? '+4' : 'W') : value;
+  btn.appendChild(label);
+  const bottom = document.createElement('span');
+  bottom.className = 'corner bottom';
+  bottom.textContent = corner.textContent;
+  btn.appendChild(bottom);
+  btn.addEventListener('click', () => handleCardPlay(card));
+  return btn;
 }
 
-function drawAvatar(ctx, x, y, size, name, textMode) {
-  const seed = hashStr(name);
-  const palette = ['#ef4444', '#eab308', '#3b82f6', '#22c55e', '#a855f7', '#ec4899', '#f97316', '#14b8a6'];
-  const main = palette[seed % palette.length];
-
-  // 圆形底
-  ctx.beginPath();
-  ctx.arc(x, y, size / 2, 0, Math.PI * 2);
-  ctx.fillStyle = textMode ? '#eee' : 'rgba(255,255,255,.1)';
-  ctx.fill();
-
-  // 像素图案（8x8 对称）
-  const grid = [];
-  for (let r = 0; r < 8; r++) {
-    grid[r] = [];
-    for (let c = 0; c < 4; c++) {
-      const v = ((seed >> (r * 4 + c)) & 1) === 1;
-      grid[r][c] = v;
-      grid[r][7 - c] = v;
-    }
-  }
-  const cell = size / 8;
-  const ox = x - size / 2, oy = y - size / 2;
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      if (grid[r][c]) {
-        ctx.fillStyle = textMode ? '#333' : main;
-        ctx.fillRect(ox + c * cell, oy + r * cell, cell + 0.5, cell + 0.5);
-      }
-    }
-  }
-
-  // 首字（像素图案之上，居中）
-  ctx.fillStyle = textMode ? '#000' : '#fff';
-  ctx.font = 'bold ' + Math.floor(size / 2.4) + 'px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(name[0] || '?', x, y + 1);
-  ctx.textBaseline = 'alphabetic';
-}
-
-// ==================== 游戏桌面 ====================
-function updateGameUI() {
-  if (!game) return;
-
-  // 切到游戏画面
-  if (game.phase === 'playing' || game.phase === 'ended') {
-    if (screen !== 'game') showScreen('game');
-  } else if (game.phase === 'lobby') {
-    if (screen !== 'lobby') showScreen('lobby');
-  }
-
-  const isMyTurn = game.currentTurnId === selfId && game.phase === 'playing';
-  const hint = document.getElementById('turn-hint');
-
-  if (game.phase === 'ended') {
-    const me = game.players.find((p) => p.id === selfId);
-    hint.textContent = game.winner ? '🏆 ' + game.winner.nickname + ' 获胜！' : '本局结束';
-    if (isHost) hint.textContent += '（点击"开始游戏"再来一局）';
-  } else if (game.pendingChallenge && game.currentTurnId === selfId) {
-    hint.textContent = '轮到你：质疑或接受惩罚';
-  } else if (isMyTurn) {
-    hint.textContent = '轮到你出牌';
-  } else {
-    const cur = game.players.find((p) => p.id === game.currentTurnId);
-    hint.textContent = cur ? '等待 ' + cur.nickname + ' 出牌...' : '';
-  }
-
-  // 摸牌后等待决定
-  const passBtn = document.getElementById('btn-pass');
-  if (game.awaitingDrawPlay) {
-    passBtn.classList.remove('hidden');
-  } else {
-    passBtn.classList.add('hidden');
-  }
-
-  // 质疑弹窗
-  if (game.pendingChallenge && game.currentTurnId === selfId && game.phase === 'playing') {
-    showModal('modal-challenge');
-  } else {
-    closeModal('modal-challenge');
-  }
-
-  // 选色弹窗（开局万能牌）
-  if (game.pendingColor === selfId) {
-    colorForCardId = null;
+function handleCardPlay(card) {
+  if (!game || game.phase !== 'playing' || game.isSpectator) return;
+  const playable = (game.playableCards || []).includes(card.id);
+  if (!playable) return;
+  if (card.value === 'wild' || card.value === 'wild4') {
+    colorForCardId = card.id;
+    selectedCardId = card.id;
     showModal('modal-color');
+    renderGame();
+    return;
   }
-
-  renderGame();
+  selectedCardId = card.id;
+  send({ type: 'play', cardId: card.id });
+  selectedCardId = null;
 }
 
 function renderGame() {
-  const cv = document.getElementById('game-canvas');
-  const ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = sneaky ? '#ffffff' : '#0f172a';
-  ctx.fillRect(0, 0, W, H);
-  if (!game) return;
+  const stage = document.getElementById('game-stage');
+  if (!stage || !game) return;
+  stage.replaceChildren();
 
-  // 顶部：玩家信息
-  const players = game.players;
-  const pw = 120;
-  const totalW = players.length * pw;
-  let px = (W - totalW) / 2 + pw / 2;
-  players.forEach((p) => {
-    const isTurn = p.id === game.currentTurnId;
-    drawAvatar(ctx, px, 52, 52, p.nickname, sneaky);
-    if (p.isDealer) {
-      ctx.font = '12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('庄', px + 30, 40);
-    }
-    if (isTurn) {
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(px, 52, 30, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
-    ctx.font = '12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(p.nickname + (p.id === selfId ? '(我)' : ''), px, 92);
-    ctx.fillStyle = sneaky ? '#555' : '#94a3b8';
-    ctx.fillText(p.handCount + ' 张' + (p.saidUno ? ' UNO' : ''), px, 108);
-    px += pw;
-  });
+  const header = document.createElement('div');
+  header.className = 'game-header';
+  const heading = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'game-title';
+  title.textContent = game.phase === 'ended' ? '本局结算' : '游戏进行中';
+  heading.appendChild(title);
+  const subtitle = document.createElement('div');
+  subtitle.className = 'game-subtitle';
+  subtitle.textContent = '方向：' + (game.direction === 1 ? '顺时针' : '逆时针') + ' · 剩余牌堆：' + game.deckCount;
+  heading.appendChild(subtitle);
+  header.appendChild(heading);
+  stage.appendChild(header);
 
-  // 中央：摸牌堆 + 弃牌堆 + 颜色
-  const midY = H / 2 - 10;
-  // 摸牌堆（牌背）
-  drawCardBack(ctx, W / 2 - 130, midY - 60, 88, 120, sneaky);
-  ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
-  ctx.font = '13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('摸牌堆 ' + game.deckCount, W / 2 - 130 + 44, midY + 80);
-
-  // 弃牌堆顶牌
-  if (game.topCard) {
-    drawCard(ctx, W / 2 + 40, midY - 60, 88, 120, game.topCard, game.currentColor, sneaky);
-  }
-  // 当前颜色
-  if (game.currentColor) {
-    ctx.fillStyle = COLOR_HEX[game.currentColor];
-    ctx.beginPath();
-    ctx.arc(W / 2 + 40 + 44, midY + 40, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = sneaky ? '#000' : '#fff';
-    ctx.font = '11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('当前色', W / 2 + 40 + 44, midY + 74);
-  }
-  // 方向
-  ctx.font = '28px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(game.direction === 1 ? '→' : '←', W / 2 + 84, midY + 40);
-
-  // 底部：手牌
-  drawHand(ctx, W, H);
-
-  // 日志（左侧）
-  const log = game.log || [];
-  ctx.textAlign = 'left';
-  ctx.font = '12px sans-serif';
-  ctx.fillStyle = sneaky ? '#555' : '#64748b';
-  log.slice(0, 8).forEach((l, i) => {
-    ctx.fillText(l.text, 12, 140 + i * 18);
-  });
-}
-
-function drawHand(ctx, W, H) {
-  handRects = [];
-  const hand = game.hand || [];
-  if (hand.length === 0) return;
-
-  const gap = hand.length > 12 ? 4 : 8;
-  const cw = Math.min(72, (W - 36 - gap * (hand.length - 1)) / hand.length);
-  const ch = cw * 1.39;
-  const totalW = hand.length * cw + (hand.length - 1) * gap;
-  let x = (W - totalW) / 2;
-  const y = H - ch - 30;
-
-  hand.forEach((card) => {
-    const playable = (game.playableCards || []).includes(card.id);
-    const selected = card.id === selectedCardId;
-    const dy = selected ? -22 : 0;
-    drawCard(ctx, x, y + dy, cw, ch, card, game.currentColor, sneaky, !playable);
-    handRects.push({ id: card.id, x, y: y + dy, w: cw, h: ch });
-    x += cw + gap;
-  });
-}
-
-function drawCardBack(ctx, x, y, w, h, textMode) {
-  ctx.fillStyle = textMode ? '#ddd' : '#1e293b';
-  roundRect(ctx, x, y, w, h, 10);
-  ctx.fill();
-  ctx.strokeStyle = textMode ? '#999' : '#334155';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = textMode ? '#666' : '#eab308';
-  ctx.font = 'bold 22px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('U', x + w / 2, y + h / 2 + 8);
-}
-
-function drawCard(ctx, x, y, w, h, card, currentColor, textMode, dim) {
-  const isWild = card.value === 'wild' || card.value === 'wild4';
-  const label = isWild ? VALUE_CN[card.value] : (VALUE_CN[card.value] || card.value);
-  ctx.save();
-  if (dim) ctx.globalAlpha = 0.34;
-
-  // 摸鱼模式保持文档式白底文字卡片
-  if (textMode) {
-    ctx.fillStyle = '#fff';
-    roundRect(ctx, x, y, w, h, 5);
-    ctx.fill();
-    ctx.strokeStyle = '#b8b8b8';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = '#202124';
-    ctx.font = 'bold ' + Math.max(11, Math.min(15, w * .2)) + 'px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(isWild ? label : (COLOR_CN[card.color] || '') + ' ' + label, x + w / 2, y + h / 2);
-    ctx.restore();
-    return;
+  if (game.isSpectator) {
+    const banner = document.createElement('div');
+    banner.className = 'spectator-banner';
+    banner.textContent = '你正在观战，本局结束后可参与下一局。';
+    stage.appendChild(banner);
   }
 
-  // 经典 UNO：纯色牌面、白色椭圆、醒目的中央符号和对角角标
-  const face = isWild ? '#202124' : (COLOR_HEX[card.color] || '#64748b');
-  ctx.fillStyle = face;
-  roundRect(ctx, x, y, w, h, Math.max(8, w * .14));
-  ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = Math.max(2, w * .045);
-  ctx.stroke();
+  const players = document.createElement('div');
+  players.className = 'game-players';
+  (game.players || []).forEach((p) => players.appendChild(createPlayerTile(p, { isTurn: p.id === game.currentTurnId })));
+  stage.appendChild(players);
 
-  if (isWild) {
-    const colors = ['#ef4444', '#eab308', '#3b82f6', '#22c55e'];
-    const cx = x + w / 2, cy = y + h / 2;
-    const radius = Math.min(w, h) * .31;
-    colors.forEach((color, i) => {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, radius, i * Math.PI / 2 - Math.PI / 4, (i + 1) * Math.PI / 2 - Math.PI / 4);
-      ctx.closePath();
-      ctx.fill();
-    });
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, w * .34, h * .23, -.35, 0, Math.PI * 2);
-    ctx.stroke();
+  const board = document.createElement('div');
+  board.className = 'game-board';
+  const deckWrap = document.createElement('div');
+  deckWrap.className = 'pile-wrap';
+  const deckCard = document.createElement('div');
+  deckCard.className = 'pile-card back';
+  deckWrap.appendChild(deckCard);
+  const deckCaption = document.createElement('span');
+  deckCaption.textContent = '摸牌堆 · ' + game.deckCount;
+  deckWrap.appendChild(deckCaption);
+  board.appendChild(deckWrap);
+
+  const discardWrap = document.createElement('div');
+  discardWrap.className = 'pile-wrap';
+  const top = game.topCard || { value: '?', color: 'blue' };
+  const topCard = document.createElement('div');
+  const isWild = top.value === 'wild' || top.value === 'wild4';
+  topCard.className = 'pile-card' + (isWild ? ' wild' : '');
+  topCard.style.background = isWild ? '#202124' : (COLOR_HEX[top.color] || '#64748b');
+  if (!isWild) {
+    const oval = document.createElement('span');
+    oval.className = 'oval';
+    topCard.appendChild(oval);
+  }
+  const topLabel = document.createElement('span');
+  topLabel.className = 'pile-label';
+  topLabel.textContent = isWild ? (top.value === 'wild4' ? '+4' : 'W') : (VALUE_CN[top.value] || top.value);
+  topCard.appendChild(topLabel);
+  discardWrap.appendChild(topCard);
+  const colorCaption = document.createElement('div');
+  colorCaption.className = 'current-color';
+  const dot = document.createElement('span');
+  dot.className = 'color-dot';
+  dot.style.background = COLOR_HEX[game.currentColor] || '#64748b';
+  colorCaption.appendChild(dot);
+  const colorText = document.createElement('span');
+  colorText.textContent = '当前颜色：' + (COLOR_CN[game.currentColor] || '—');
+  colorCaption.appendChild(colorText);
+  discardWrap.appendChild(colorCaption);
+  board.appendChild(discardWrap);
+  stage.appendChild(board);
+
+  const status = document.createElement('div');
+  status.className = 'game-status';
+  if (game.phase === 'ended') {
+    status.textContent = game.winner ? '🏆 ' + game.winner.nickname + ' 获胜！' : '本局结束';
+  } else if (game.pendingChallenge && game.currentTurnId === selfId) {
+    status.textContent = '你被万能 +4 指向：请选择质疑或接受惩罚。';
+  } else if (game.currentTurnId === selfId) {
+    status.textContent = '轮到你出牌';
   } else {
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.ellipse(x + w / 2, y + h / 2, w * .34, h * .27, -.34, 0, Math.PI * 2);
-    ctx.fill();
+    const current = (game.players || []).find(p => p.id === game.currentTurnId);
+    status.textContent = current ? '等待 ' + current.nickname + ' 出牌…' : '等待下一步操作';
+  }
+  stage.appendChild(status);
+
+  const log = document.createElement('div');
+  log.className = 'game-log';
+  (game.log || []).slice(0, 5).forEach((entry) => {
+    const item = document.createElement('span');
+    item.className = 'game-log-item';
+    item.textContent = entry.text;
+    log.appendChild(item);
+  });
+  stage.appendChild(log);
+
+  const handPanel = document.createElement('div');
+  handPanel.className = 'hand-panel';
+  const handHeading = document.createElement('div');
+  handHeading.className = 'hand-heading';
+  const handTitle = document.createElement('span');
+  handTitle.textContent = game.isSpectator ? '观战模式' : '我的手牌（' + (game.hand || []).length + '）';
+  handHeading.appendChild(handTitle);
+  const handHint = document.createElement('span');
+  handHint.textContent = game.isSpectator ? '本局不可操作' : '点击高亮的牌即可打出';
+  handHeading.appendChild(handHint);
+  handPanel.appendChild(handHeading);
+  const cards = document.createElement('div');
+  cards.className = 'hand-cards';
+  const playableIds = game.playableCards || [];
+  (game.hand || []).forEach(card => cards.appendChild(createUnoCard(card, playableIds.includes(card.id), card.id === selectedCardId)));
+  if (game.isSpectator) {
+    const spectatorText = document.createElement('div');
+    spectatorText.className = 'game-subtitle';
+    spectatorText.textContent = '观战玩家不会收到本局手牌信息。';
+    cards.appendChild(spectatorText);
+  }
+  handPanel.appendChild(cards);
+  stage.appendChild(handPanel);
+
+  if (game.phase === 'ended' && isHost) {
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'btn-primary';
+    next.style.width = 'auto';
+    next.style.padding = '10px 22px';
+    next.textContent = '开始下一局';
+    next.addEventListener('click', () => send({ type: 'nextRound' }));
+    stage.appendChild(next);
   }
 
-  const fontSize = Math.max(17, Math.min(36, w * (label.length > 3 ? .35 : .49)));
-  ctx.fillStyle = isWild ? '#fff' : face;
-  ctx.font = '900 ' + fontSize + 'px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(isWild ? (card.value === 'wild4' ? '+4' : 'W') : label, x + w / 2, y + h / 2 + 1);
-
-  // 左上角与右下角的缩小角标
-  ctx.fillStyle = '#fff';
-  ctx.font = '700 ' + Math.max(10, w * .18) + 'px Arial, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(isWild ? (card.value === 'wild4' ? '+4' : 'W') : label, x + w * .11, y + h * .07);
-  ctx.save();
-  ctx.translate(x + w, y + h);
-  ctx.rotate(Math.PI);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(isWild ? (card.value === 'wild4' ? '+4' : 'W') : label, w * .11, h * .07);
-  ctx.restore();
-  ctx.restore();
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  const isMyTurn = game.currentTurnId === selfId && game.phase === 'playing' && !game.isSpectator;
+  document.getElementById('btn-draw').disabled = !isMyTurn || !!game.pendingChallenge || !!game.awaitingDrawPlay;
+  document.getElementById('btn-pass').classList.toggle('hidden', !game.awaitingDrawPlay || game.isSpectator);
+  document.getElementById('btn-uno').disabled = game.isSpectator || !game.unoWindow || game.unoWindow.playerId !== selfId || game.unoWindow.saidUno;
+  const catchBtn = document.getElementById('btn-catch-uno');
+  const canCatch = game.phase === 'playing' && game.unoWindow && game.unoWindow.playerId !== selfId && !game.unoWindow.saidUno && !game.isSpectator;
+  catchBtn.classList.toggle('hidden', !canCatch);
+  catchBtn.textContent = canCatch ? '抓 UNO · ' + ((game.players || []).find(p => p.id === game.unoWindow.playerId)?.nickname || '玩家') : '抓 UNO';
+  catchBtn.disabled = !canCatch;
 }
 
 // ==================== 交互 ====================
 document.getElementById('btn-join').addEventListener('click', () => {
   const nick = document.getElementById('nickname').value.trim();
   if (!nick) { showError('昵称不能为空'); return; }
-  if (!ws || ws.readyState !== 1) connect();
-  const doJoin = () => send({ type: 'join', nickname: nick });
-  if (ws.readyState === 1) doJoin();
-  else ws.onopen = doJoin;
+  pendingNickname = nick;
+  localStorage.removeItem('uno-lan-resume-token');
+  if (ws && ws.readyState === WebSocket.OPEN) send({ type: 'join', nickname: nick });
+  else connect();
 });
 document.getElementById('nickname').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') document.getElementById('btn-join').click();
 });
 
 function leaveRoom() {
+  localStorage.removeItem('uno-lan-resume-token');
+  pendingNickname = '';
   send({ type: 'leave' });
-  ws.close();
-  location.reload();
+  if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+  room = null; game = null; selfId = null; isHost = false;
+  showScreen('join');
+  document.getElementById('nickname').value = '';
+  showToast('已退出房间');
 }
 document.getElementById('btn-leave-lobby').addEventListener('click', leaveRoom);
 document.getElementById('btn-leave-game').addEventListener('click', leaveRoom);
@@ -669,6 +613,9 @@ document.getElementById('btn-pass').addEventListener('click', () => {
 
 document.getElementById('btn-uno').addEventListener('click', () => {
   send({ type: 'uno' });
+});
+document.getElementById('btn-catch-uno').addEventListener('click', () => {
+  if (game?.unoWindow?.playerId) send({ type: 'catchUno', targetId: game.unoWindow.playerId });
 });
 
 document.getElementById('btn-challenge').addEventListener('click', () => {
@@ -706,41 +653,7 @@ function pickColor(color) {
   }
 }
 
-// ==================== 手牌点击 ====================
-document.getElementById('game-canvas').addEventListener('click', (e) => {
-  if (!game || game.phase !== 'playing') return;
-  const rect = e.target.getBoundingClientRect();
-  const scaleX = e.target.width / rect.width;
-  const scaleY = e.target.height / rect.height;
-  const mx = (e.clientX - rect.left) * scaleX;
-  const my = (e.clientY - rect.top) * scaleY;
-
-  for (const r of handRects) {
-    if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
-      const card = game.hand.find((c) => c.id === r.id);
-      if (!card) continue;
-      const playable = (game.playableCards || []).includes(card.id);
-      if (!playable) {
-        selectedCardId = null;
-        renderGame();
-        return;
-      }
-      if (card.value === 'wild' || card.value === 'wild4') {
-        colorForCardId = card.id;
-        selectedCardId = card.id;
-        showModal('modal-color');
-        renderGame();
-        return;
-      }
-      // 普通牌：直接出
-      selectedCardId = card.id;
-      send({ type: 'play', cardId: card.id });
-      selectedCardId = null;
-      renderGame();
-      return;
-    }
-  }
-});
+// 手牌由 renderGame 创建为原生 button，点击事件直接绑定到对应卡牌。
 
 // ==================== 弹窗工具 ====================
 function showModal(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -749,27 +662,30 @@ function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 function showReveal(msg) {
   const p = game?.players?.find((x) => x.id === msg.playerId);
   const name = p ? p.nickname : '该玩家';
-  let html = '<b>' + name + '</b> 的手牌：<br><br>';
-  for (const c of msg.hand) {
-    const label = (c.value === 'wild' || c.value === 'wild4')
-      ? VALUE_CN[c.value]
-      : (COLOR_CN[c.color] || '') + ' ' + (VALUE_CN[c.value] || c.value);
-    html += '[' + label + '] ';
-  }
-  document.getElementById('reveal-body').innerHTML = html;
+  const body = document.getElementById('reveal-body');
+  body.replaceChildren();
+  const title = document.createElement('strong');
+  title.textContent = name + ' 的手牌：';
+  body.appendChild(title);
+  const list = document.createElement('p');
+  list.style.marginTop = '12px';
+  list.textContent = (msg.hand || []).map(card => card.value === 'wild' || card.value === 'wild4' ? VALUE_CN[card.value] : (COLOR_CN[card.color] || '') + ' ' + (VALUE_CN[card.value] || card.value)).join('、');
+  body.appendChild(list);
   showModal('modal-reveal');
 }
 
-// ==================== 渲染循环 ====================
-function loop() {
-  if (screen === 'lobby') renderLobby();
-  else if (screen === 'game') renderGame();
-  requestAnimationFrame(loop);
+// ==================== 提示 ====================
+function showToast(message) {
+  const toast = document.getElementById('app-toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove('visible'), 2600);
 }
 
 // ==================== 启动 ====================
 connect();
-loop();
 </script>
 <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
 </body>
