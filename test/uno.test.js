@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { UnoGame } = require('../uno');
+const { UnoGame, buildDeck } = require('../uno');
 
 function gameWithHands(aHand, bHand, currentColor = 'red') {
   const game = new UnoGame([
@@ -61,4 +61,21 @@ test('UNO catch cannot target yourself and applies four-card penalty', () => {
   assert.equal(game.catchUno('b', 'a').ok, true);
   assert.equal(game.players[0].hand.length, 5);
   assert.equal(game.unoWindow, null);
+});
+
+test('Mattel box contains 112 cards including four reserved blank cards', () => {
+  const deck = buildDeck();
+  assert.equal(deck.length, 112);
+  assert.equal(deck.filter(card => card.value === 'blank').length, 4);
+  assert.equal(deck.filter(card => card.value === 'wild').length, 4);
+  assert.equal(deck.filter(card => card.value === 'wild4').length, 4);
+});
+
+test('standard round reserves the four blank cards outside the active draw pile', () => {
+  const game = new UnoGame([
+    { id: 'a', nickname: 'A' },
+    { id: 'b', nickname: 'B' },
+  ]);
+  assert.equal(game.start().ok, true);
+  assert.equal(game.deck.some(card => card.value === 'blank'), false);
 });
