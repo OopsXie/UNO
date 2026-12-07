@@ -376,9 +376,19 @@ setInterval(() => {
   const player = game.currentPlayer;
   if (!player) return;
 
-  // 离线玩家超时自动处理：被 +4 时自动接受；普通回合自动摸牌并结束本回合。
+  // 离线玩家超时自动处理，避免等待选色、质疑或刚摸牌状态卡死。
+  if (game.pendingColor === player.id) {
+    game.chooseColor(player.id, COLORS[Math.floor(Math.random() * COLORS.length)]);
+    broadcastGameState();
+    return;
+  }
   if (game.pendingChallenge && game.pendingChallenge.challengerId === player.id) {
     game.acceptChallenge(player.id);
+    broadcastGameState();
+    return;
+  }
+  if (game.awaitingDrawPlay === player.id) {
+    game.pass(player.id);
     broadcastGameState();
     return;
   }
