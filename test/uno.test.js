@@ -63,19 +63,24 @@ test('UNO catch cannot target yourself and applies four-card penalty', () => {
   assert.equal(game.unoWindow, null);
 });
 
-test('Mattel box contains 112 cards including four reserved blank cards', () => {
+test('standard UNO deck contains exactly 108 playable cards and no blank cards', () => {
   const deck = buildDeck();
-  assert.equal(deck.length, 112);
-  assert.equal(deck.filter(card => card.value === 'blank').length, 4);
+  assert.equal(deck.length, 108);
+  assert.equal(deck.some(card => card.value === 'blank'), false);
   assert.equal(deck.filter(card => card.value === 'wild').length, 4);
   assert.equal(deck.filter(card => card.value === 'wild4').length, 4);
 });
 
-test('standard round reserves the four blank cards outside the active draw pile', () => {
+test('a round starts with the full 108-card deck and ends immediately when a player empties their hand', () => {
   const game = new UnoGame([
     { id: 'a', nickname: 'A' },
     { id: 'b', nickname: 'B' },
   ]);
   assert.equal(game.start().ok, true);
-  assert.equal(game.deck.some(card => card.value === 'blank'), false);
+  const winner = game.players[0];
+  winner.hand = [{ id: 999, color: 'red', value: '1' }];
+  game.currentTurn = 0;
+  assert.equal(game.play(winner.id, 999).ok, true);
+  assert.equal(game.phase, 'ended');
+  assert.equal(game.winner.id, winner.id);
 });
