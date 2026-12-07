@@ -141,6 +141,7 @@
       <p><b>万能牌</b>：指定继续的颜色，任何回合可出。</p>
       <p><b>万能 +4</b>：指定颜色，下家摸 4 张并跳过；仅当手中没有当前颜色牌时可出。下家可<b>质疑</b>：违规者摸 4，否则质疑者摸 6。</p>
       <p><b>UNO</b>：剩 1 张时必须喊 UNO，未喊被抓罚摸 4 张。</p>
+      <p><b>空白牌</b>：官方说明用于替换遗失牌或书写自定义规则，默认不加入标准抽牌堆。</p>
       <p><b>牌堆耗尽</b>：弃牌堆洗回摸牌堆。</p>
     </div>
     <button class="modal-close" onclick="closeModal('modal-rules')">关闭</button>
@@ -164,7 +165,7 @@
 <div id="modal-challenge" class="modal hidden">
   <div class="modal-box">
     <h3>质疑万能 +4</h3>
-    <p style="color:#cbd5e1">你被万能 +4 打中，是否质疑出牌者手中可能有当前颜色牌？</p>
+    <p style="color:#cbd5e1">你被万能 +4 打中。若质疑，将检查出牌者打出 +4 前，手中是否持有当时的有效颜色牌。</p>
     <div class="actions" style="position:static; transform:none; margin-top:20px;">
       <button id="btn-accept-penalty" style="background:#475569;color:#fff;">接受（摸 4 张）</button>
       <button id="btn-challenge" style="background:#dc2626;color:#fff;">质疑</button>
