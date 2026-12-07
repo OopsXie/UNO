@@ -386,6 +386,7 @@ class UnoGame {
 
     const card = this.ensureDeck().pop();
     player.hand.push(card);
+    player.saidUno = false;
     this.logEvent(player.nickname + ' 摸了一张牌');
 
     if (this.canPlayCard(card)) {
@@ -581,6 +582,7 @@ class UnoGame {
       pendingColor: this.pendingColor,
       pendingChallenge: !!this.pendingChallenge,
       pendingChallengeChallenger: this.pendingChallenge ? this.pendingChallenge.challengerId : null,
+      unoWindow: this.unoWindow ? { playerId: this.unoWindow.playerId, saidUno: this.unoWindow.saidUno } : null,
       awaitingDrawPlay: this.awaitingDrawPlay === playerId,
       awaitingDrawCardId: this.awaitingDrawPlay === playerId ? this.lastDrawnCardId : null,
       playableCards: this.playableCards(playerId),
