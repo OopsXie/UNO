@@ -487,7 +487,8 @@ class UnoGame {
 
   challenge(playerId) {
     if (!this.pendingChallenge) return { ok: false, error: '当前无可质疑的出牌' };
-    const { targetId, challengerId } = this.pendingChallenge;
+    const pendingChallenge = this.pendingChallenge;
+    const { targetId, challengerId } = pendingChallenge;
     if (playerId !== challengerId) return { ok: false, error: '只有被 +4 打中的玩家才能质疑' };
 
     const target = this.getPlayer(targetId);
@@ -515,7 +516,7 @@ class UnoGame {
     this.currentTurn = this.nextIndex(this.getPlayerIndex(challengerId));
     this.currentColor = this.effectiveColor(this.topCard);
     this.setTurnDeadline();
-    return { ok: true, guilty: false, reveal: { playerId: targetId, hand: target.hand.map((c) => ({ ...c })) } };
+    return { ok: true, guilty: false, reveal: { playerId: targetId, hand: revealedHand } };
   }
 
   /** 被 +4 打中的玩家选择接受惩罚（不质疑） */
