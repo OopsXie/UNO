@@ -21,7 +21,7 @@ const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
 const HAND_SIZE = 7;
 
-/** 构建 108 张标准牌组 */
+/** 构建标准牌组；空白牌为可自定义牌，默认不进入本局抽牌堆 */
 function buildDeck() {
   const deck = [];
   let id = 0;
@@ -82,7 +82,7 @@ class UnoGame {
     this.log = [];
     this.unoWindow = null; // { playerId, saidUno }
     this.pendingColor = null; // 等待选色的玩家 id（wild / wild4）
-    this.pendingChallenge = null; // { challengerId, targetId }
+    this.pendingChallenge = null; // { challengerId, targetId, previousColor, guilty, handAtPlay }
     this.awaitingDrawPlay = null; // 摸牌后等待决定是否打出的玩家 id
     this.lastDrawnCardId = null;
     this.turnDeadline = null;
@@ -304,6 +304,13 @@ class UnoGame {
   }
 
   commitPlay(player, card, chosenColor) {
+    // +4 质疑必须依据打出前的有效颜色与出牌者当时的手牌判断，
+    // 不能在 chosenColor 更新后再用新颜色判断。
+    const wild4Evidence = card.value === 'wild4' ? {
+      previousColor: this.currentColor,
+      guilty: player.hand.some((c) => c.id !== card.id && c.color === this.currentColor),
+      handAtPlay: player.hand.filter((c) => c.id !== card.id).map((c) => ({ ...c })),
+    } : null;
     player.hand = player.hand.filter((c) => c.id !== card.id);
     this.discard.push(card);
     this.awaitingDrawPlay = null;
@@ -353,7 +360,7 @@ class UnoGame {
       case 'wild4':
         this.currentColor = chosenColor;
         // 下家需选择：质疑 或 接受摸 4 张
-        this.pendingChallenge = { targetId: player.id, challengerId: this.players[next].id };
+        this.pendingChallenge = { targetId: player.id, challengerId: this.players[next].id, ...wild4Evidence };
         this.currentTurn = next;
         break;
       default:
@@ -433,27 +440,29 @@ class UnoGame {
   callUno(playerId) {
     const player = this.getPlayer(playerId);
     if (!player) return { ok: false, error: '玩家不存在' };
-    if (player.hand.length !== 1) return { ok: false, error: '你手牌不是 1 张' };
-    player.saidUno = true;
-    if (this.unoWindow && this.unoWindow.playerId === playerId) {
-      this.unoWindow.saidUno = true;
+    if (!this.unoWindow || this.unoWindow.playerId !== playerId || player.hand.length !== 1) {
+      return { ok: false, error: '只有刚打出倒数第二张牌的玩家才能喊 UNO' };
     }
+    if (this.unoWindow.saidUno) return { ok: false, error: '你已经喊过 UNO' };
+    player.saidUno = true;
+    this.unoWindow.saidUno = true;
     this.logEvent(player.nickname + ' 喊了 UNO');
     return { ok: true };
   }
 
   catchUno(playerId, targetId) {
     if (this.phase !== 'playing') return { ok: false, error: '游戏未开始' };
-    if (!this.unoWindow || this.unoWindow.playerId !== targetId) {
-      return { ok: false, error: '现在不能举报' };
-    }
-    if (this.unoWindow.saidUno) return { ok: false, error: '对方已喊 UNO' };
+    if (!this.unoWindow || this.unoWindow.playerId !== targetId) return { ok: false, error: '现在不能举报' };
+    if (playerId === targetId) return { ok: false, error: '不能举报自己' };
+    const reporter = this.getPlayer(playerId);
     const target = this.getPlayer(targetId);
-    if (!target || target.hand.length !== 1) return { ok: false, error: '对方手牌不是 1 张' };
+    if (!reporter || !target) return { ok: false, error: '玩家不存在' };
+    if (this.unoWindow.saidUno || target.saidUno) return { ok: false, error: '对方已喊 UNO' };
+    if (target.hand.length !== 1) return { ok: false, error: '对方手牌不是 1 张' };
 
-    // 罚摸 4 张
     this.drawCards(this.getPlayerIndex(targetId), 4);
-    this.logEvent(target.nickname + ' 漏喊 UNO，被 ' + this.getPlayer(playerId)?.nickname + ' 举报，罚摸 4 张');
+    target.saidUno = false;
+    this.logEvent(target.nickname + ' 漏喊 UNO，被 ' + reporter.nickname + ' 举报，罚摸 4 张');
     this.unoWindow = null;
     return { ok: true };
   }
@@ -486,7 +495,8 @@ class UnoGame {
     if (!target || !challenger) return { ok: false, error: '玩家不存在' };
 
     // 检查被质疑者手中是否有当前颜色的牌
-    const guilty = target.hand.some((c) => c.color === this.currentColor);
+    const guilty = pendingChallenge.guilty;
+    const revealedHand = pendingChallenge.handAtPlay || target.hand.map((c) => ({ ...c }));
     this.pendingChallenge = null;
 
     if (guilty) {
@@ -496,7 +506,7 @@ class UnoGame {
       this.currentTurn = this.getPlayerIndex(challengerId);
       this.currentColor = this.effectiveColor(this.topCard);
       this.setTurnDeadline();
-      return { ok: true, guilty: true, reveal: { playerId: targetId, hand: target.hand.map((c) => ({ ...c })) } };
+      return { ok: true, guilty: true, reveal: { playerId: targetId, hand: revealedHand } };
     }
 
     // 质疑失败：质疑者摸 6 张并跳过
