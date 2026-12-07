@@ -281,8 +281,8 @@ class UnoGame {
       }
       const card = player.hand.find((c) => c.id === cardId);
       if (!card) return { ok: false, error: '牌不存在' };
-      if ((card.value === 'wild' || card.value === 'wild4') && !chosenColor) {
-        return { ok: false, error: '请选择颜色' };
+      if ((card.value === 'wild' || card.value === 'wild4') && !COLORS.includes(chosenColor)) {
+        return { ok: false, error: '请选择有效颜色' };
       }
       if (!this.canPlayCard(card)) return { ok: false, error: '这张牌不能打出' };
       this.commitPlay(player, card, chosenColor);
@@ -295,8 +295,8 @@ class UnoGame {
     const card = player.hand.find((c) => c.id === cardId);
     if (!card) return { ok: false, error: '手中没有这张牌' };
     if (!this.canPlayCard(card)) return { ok: false, error: '这张牌不能打出' };
-    if ((card.value === 'wild' || card.value === 'wild4') && !chosenColor) {
-      return { ok: false, error: '请选择颜色' };
+    if ((card.value === 'wild' || card.value === 'wild4') && !COLORS.includes(chosenColor)) {
+      return { ok: false, error: '请选择有效颜色' };
     }
 
     this.commitPlay(player, card, chosenColor);
@@ -326,7 +326,10 @@ class UnoGame {
 
     // 剩 1 张：开启 UNO 窗口
     if (player.hand.length === 1) {
+      player.saidUno = false;
       this.unoWindow = { playerId: player.id, saidUno: false };
+    } else {
+      player.saidUno = false;
     }
 
     const n = this.players.length;
