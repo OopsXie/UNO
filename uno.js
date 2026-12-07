@@ -51,10 +51,13 @@ function shuffle(arr) {
   return arr;
 }
 
-/** 抽庄家用的点数：数字按面值，功能牌按 0 */
+/** 抽庄家用的点数：数字牌按面值，功能牌按规则牌面分值 */
 function pointValue(card) {
   const n = Number(card.value);
-  return Number.isNaN(n) ? 0 : n;
+  if (!Number.isNaN(n)) return n;
+  if (['draw2', 'reverse', 'skip'].includes(card.value)) return 20;
+  if (['wild', 'wild4'].includes(card.value)) return 50;
+  return 0; // 空白牌仅作替换牌/自定义规则牌时使用
 }
 
 class UnoGame {
