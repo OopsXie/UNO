@@ -32,7 +32,7 @@ class Client {
       const waiter = { predicate, resolve, timer: null };
       waiter.timer = setTimeout(() => {
         this.waiters = this.waiters.filter(w => w !== waiter);
-        reject(new Error('Timed out waiting for WebSocket message'));
+        reject(new Error('Timed out waiting for WebSocket message: ' + predicate.toString()));
       }, timeout);
       this.waiters.push(waiter);
     });
