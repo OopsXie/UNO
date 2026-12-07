@@ -378,12 +378,28 @@ function renderLobby() {
 
   const seats = document.createElement('div');
   seats.className = 'lobby-seats';
-  players.forEach((p) => seats.appendChild(createPlayerTile(p)));
+  const core = document.createElement('div');
+  core.className = 'lobby-table-core';
+  core.textContent = '等待开局';
+  seats.appendChild(core);
   if (!players.length) {
     const empty = document.createElement('div');
     empty.className = 'game-subtitle';
     empty.textContent = '等待玩家加入房间…';
     seats.appendChild(empty);
+  } else {
+    const width = Math.max(stage.clientWidth - 48, 300);
+    const height = 300;
+    const rx = Math.min(width * .39, 275);
+    const ry = 112;
+    players.forEach((p, i) => {
+      const tile = createPlayerTile(p);
+      tile.classList.add('lobby-seat');
+      const angle = (i / players.length) * Math.PI * 2 - Math.PI / 2;
+      tile.style.left = (width / 2 + Math.cos(angle) * rx) + 'px';
+      tile.style.top = (height / 2 + Math.sin(angle) * ry) + 'px';
+      seats.appendChild(tile);
+    });
   }
   stage.appendChild(seats);
 }
@@ -427,6 +443,32 @@ function handleCardPlay(card) {
   selectedCardId = card.id;
   send({ type: 'play', cardId: card.id });
   selectedCardId = null;
+}
+
+function updateGameUI() {
+  if (!game) return;
+  if (game.phase === 'playing' || game.phase === 'ended') {
+    if (screen !== 'game') showScreen('game');
+  } else if (game.phase === 'lobby' && screen !== 'lobby') {
+    showScreen('lobby');
+  }
+  isHost = !!(game.players || []).find(p => p.id === selfId)?.isHost;
+  const hint = document.getElementById('turn-hint');
+  if (game.phase === 'ended') {
+    hint.textContent = game.winner ? '🏆 ' + game.winner.nickname + ' 获胜！' : '本局结束';
+  } else if (game.pendingChallenge && game.currentTurnId === selfId) {
+    hint.textContent = '轮到你：质疑或接受惩罚';
+  } else if (game.currentTurnId === selfId && !game.isSpectator) {
+    hint.textContent = '轮到你出牌';
+  } else {
+    const current = (game.players || []).find(p => p.id === game.currentTurnId);
+    hint.textContent = current ? '等待 ' + current.nickname + ' 出牌…' : (game.isSpectator ? '观战中' : '');
+  }
+  if (game.pendingChallenge && game.currentTurnId === selfId && game.phase === 'playing') showModal('modal-challenge');
+  else closeModal('modal-challenge');
+  if (game.pendingColor === selfId) showModal('modal-color');
+  else if (colorForCardId == null) closeModal('modal-color');
+  renderGame();
 }
 
 function renderGame() {
