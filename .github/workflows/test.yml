@@ -18,4 +18,15 @@ jobs:
       - run: npm install
       - run: node --check server.js
       - run: node --check uno.js
+      - name: Check browser JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('public/index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script>([\\s\\S]*?)</script>', html)
+          assert scripts, 'No inline browser script found'
+          Path('/tmp/uno-client.js').write_text(scripts[-1], encoding='utf-8')
+          PY
+          node --check /tmp/uno-client.js
       - run: npm test
