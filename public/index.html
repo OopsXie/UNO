@@ -733,6 +733,10 @@ function showToast(message) {
 }
 
 // ==================== 启动 ====================
+window.addEventListener('resize', () => {
+  if (screen === 'lobby') renderLobby();
+  else if (screen === 'game') renderGame();
+});
 connect();
 </script>
 <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
