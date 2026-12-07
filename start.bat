@@ -14,24 +14,11 @@ if %errorlevel% neq 0 (
 )
 
 if not exist "node_modules" (
-  echo [首次运行] 安装根目录依赖...
+  echo [首次运行] 安装依赖（express、ws）...
   call npm install --registry=https://registry.npmmirror.com
 )
 
-if not exist "server\node_modules" (
-  echo [首次运行] 安装服务端依赖...
-  pushd server
-  call npm install --registry=https://registry.npmmirror.com
-  popd
-)
-
-if not exist "client\node_modules" (
-  echo [首次运行] 安装前端依赖...
-  pushd client
-  call npm install --registry=https://registry.npmmirror.com
-  popd
-)
-
-echo 正在启动服务，请查看控制台输出的访问地址...
-call npm run dev
+echo 正在启动 UNO LAN 服务...
+echo.
+node server.js
 pause

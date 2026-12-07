@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UNO LAN</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    overflow: hidden;
+    user-select: none;
+  }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .hidden { display: none !important; }
+
+  /* 进入页 */
+  #screen-join { background: linear-gradient(180deg, #0f172a, #1e293b); }
+  #screen-join h1 { font-size: 56px; font-weight: 900; letter-spacing: 8px; color: #eab308; }
+  #screen-join .sub { color: #94a3b8; margin: 8px 0 32px; }
+  .join-box { width: 320px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); border-radius: 16px; padding: 24px; }
+  .join-box label { display: block; font-size: 14px; color: #cbd5e1; margin-bottom: 8px; }
+  .join-box input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); color: #fff; outline: none; }
+  .join-box input:focus { border-color: #eab308; }
+  .err { color: #f87171; font-size: 13px; margin-top: 8px; min-height: 18px; }
+  button.btn { cursor: pointer; border: none; border-radius: 8px; font-weight: 700; transition: .15s; }
+  .btn-primary { width: 100%; padding: 11px; background: #dc2626; color: #fff; font-size: 15px; margin-top: 8px; }
+  .btn-primary:hover { background: #b91c1c; }
+  .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
+  .join-box .tip { text-align: center; font-size: 12px; color: #64748b; margin-top: 14px; }
+
+  /* 顶栏 */
+  .topbar { position: fixed; top: 14px; left: 14px; display: flex; gap: 8px; z-index: 20; }
+  .topbar button { padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.08); color: #e2e8f0; font-size: 13px; cursor: pointer; }
+  .topbar button:hover { background: rgba(255,255,255,.16); }
+
+  /* 大厅/游戏标题 */
+  .title { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 800; z-index: 5; }
+
+  /* 底部操作条 */
+  .actions { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; z-index: 20; align-items: center; }
+  .actions button { padding: 10px 22px; border-radius: 10px; border: none; font-size: 15px; font-weight: 700; cursor: pointer; }
+  #btn-start { background: #dc2626; color: #fff; }
+  #btn-start:hover { background: #b91c1c; }
+  #btn-start:disabled { opacity: .4; cursor: not-allowed; }
+  #lobby-wait { color: #94a3b8; font-size: 14px; }
+  #btn-draw { background: #2563eb; color: #fff; }
+  #btn-uno { background: #eab308; color: #1e293b; }
+  #btn-pass { background: #475569; color: #fff; }
+  .hint { color: #fbbf24; font-size: 14px; }
+
+  /* 弹窗 */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
+  .modal-box { background: #1e293b; border-radius: 16px; padding: 24px; max-width: 520px; max-height: 80vh; overflow-y: auto; }
+  .modal-box h3 { margin-bottom: 12px; color: #eab308; }
+  .modal-box .rules { font-size: 13px; line-height: 1.8; color: #cbd5e1; }
+  .modal-box .rules b { color: #fff; }
+  .color-row { display: flex; gap: 12px; margin-top: 16px; }
+  .color-btn { width: 56px; height: 56px; border-radius: 12px; cursor: pointer; border: 3px solid transparent; }
+  .color-btn:hover { border-color: #fff; }
+  .modal-close { margin-top: 16px; padding: 8px 20px; border-radius: 8px; border: none; background: #475569; color: #fff; cursor: pointer; }
+
+  /* 摸鱼模式 */
+  body.sneaky { background: #ffffff; color: #1a1a1a; }
+  body.sneaky .topbar button { background: #f1f1f1; color: #333; border-color: #ddd; }
+  body.sneaky .modal-box { background: #fff; border: 1px solid #ddd; }
+  body.sneaky .modal-box h3 { color: #000; }
+  body.sneaky .modal-box .rules { color: #333; }
+  body.sneaky #screen-join { background: #fff; }
+  body.sneaky #screen-join h1 { color: #000; }
+  body.sneaky #screen-join .sub { color: #555; }
+  body.sneaky .join-box { background: #fafafa; border-color: #ddd; }
+  body.sneaky .join-box input { background: #fff; color: #000; border-color: #ccc; }
+  body.sneaky .title { color: #000; }
+  body.sneaky .actions button { border: 1px solid #999; }
+</style>
+</head>
+<body>
+
+<!-- 进入页 -->
+<div id="screen-join" class="screen">
+  <h1>UNO LAN</h1>
+  <p class="sub">局域网联机 UNO 游戏</p>
+  <div class="join-box">
+    <label for="nickname">游戏昵称</label>
+    <input id="nickname" maxlength="12" placeholder="输入昵称" autocomplete="off">
+    <div class="err" id="join-error"></div>
+    <button class="btn btn-primary" id="btn-join">加入房间</button>
+    <p class="tip">仅需输入昵称，无需注册登录</p>
+  </div>
+</div>
+
+<!-- 大厅 -->
+<div id="screen-lobby" class="screen hidden">
+  <div class="topbar">
+    <button id="btn-sneaky-lobby" title="摸鱼模式">😈</button>
+    <button id="btn-leave-lobby">退出房间</button>
+    <button id="btn-rules-lobby">规则</button>
+  </div>
+  <div class="title">房间大厅</div>
+  <canvas id="lobby-canvas" width="600" height="480"></canvas>
+  <div class="actions">
+    <button id="btn-start" disabled>开始游戏</button>
+    <span id="lobby-wait" class="hidden">等待房主开始游戏...</span>
+  </div>
+</div>
+
+<!-- 游戏桌面 -->
+<div id="screen-game" class="screen hidden">
+  <div class="topbar">
+    <button id="btn-sneaky-game" title="摸鱼模式">😈</button>
+    <button id="btn-leave-game">退出房间</button>
+    <button id="btn-rules-game">规则</button>
+  </div>
+  <canvas id="game-canvas" width="960" height="600"></canvas>
+  <div class="actions">
+    <button id="btn-draw">摸牌</button>
+    <button id="btn-uno">UNO</button>
+    <button id="btn-pass" class="hidden">不出（过）</button>
+    <span id="turn-hint" class="hint"></span>
+  </div>
+</div>
+
+<!-- 规则弹窗 -->
+<div id="modal-rules" class="modal hidden">
+  <div class="modal-box">
+    <h3>UNO 游戏规则</h3>
+    <div class="rules">
+      <p><b>目标</b>：最先打完手牌获胜。</p>
+      <p><b>开局</b>：每人 7 张牌，翻一张作弃牌堆起始牌。庄家下一位先出。</p>
+      <p><b>出牌</b>：与弃牌堆顶牌<b>颜色、数字或符号</b>相同即可出；也可出万能牌。</p>
+      <p><b>摸牌</b>：无牌可出必须摸 1 张；即使有牌可出，也可选择摸牌（摸到能出可立即出，之后不能再出其他牌）。</p>
+      <p><b>+2</b>：下家摸 2 张并跳过。</p>
+      <p><b>反转</b>：改变方向（两人局视为跳过）。</p>
+      <p><b>跳过</b>：下家跳过。</p>
+      <p><b>万能牌</b>：指定继续的颜色，任何回合可出。</p>
+      <p><b>万能 +4</b>：指定颜色，下家摸 4 张并跳过；仅当手中没有当前颜色牌时可出。下家可<b>质疑</b>：违规者摸 4，否则质疑者摸 6。</p>
+      <p><b>UNO</b>：剩 1 张时必须喊 UNO，未喊被抓罚摸 4 张。</p>
+      <p><b>牌堆耗尽</b>：弃牌堆洗回摸牌堆。</p>
+    </div>
+    <button class="modal-close" onclick="closeModal('modal-rules')">关闭</button>
+  </div>
+</div>
+
+<!-- 选色弹窗 -->
+<div id="modal-color" class="modal hidden">
+  <div class="modal-box">
+    <h3>选择颜色</h3>
+    <div class="color-row">
+      <div class="color-btn" style="background:#ef4444" onclick="pickColor('red')"></div>
+      <div class="color-btn" style="background:#eab308" onclick="pickColor('yellow')"></div>
+      <div class="color-btn" style="background:#3b82f6" onclick="pickColor('blue')"></div>
+      <div class="color-btn" style="background:#22c55e" onclick="pickColor('green')"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 质疑弹窗 -->
+<div id="modal-challenge" class="modal hidden">
+  <div class="modal-box">
+    <h3>质疑万能 +4</h3>
+    <p style="color:#cbd5e1">你被万能 +4 打中，是否质疑出牌者手中可能有当前颜色牌？</p>
+    <div class="actions" style="position:static; transform:none; margin-top:20px;">
+      <button id="btn-accept-penalty" style="background:#475569;color:#fff;">接受（摸 4 张）</button>
+      <button id="btn-challenge" style="background:#dc2626;color:#fff;">质疑</button>
+    </div>
+  </div>
+</div>
+
+<!-- 质疑结果弹窗 -->
+<div id="modal-reveal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="reveal-title">质疑结果</h3>
+    <div id="reveal-body" style="color:#cbd5e1"></div>
+    <button class="modal-close" onclick="closeModal('modal-reveal')">关闭</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ==================== 全局状态 ====================
+let ws = null;
+let selfId = null;
+let myNickname = '';
+let isHost = false;
+let room = null;        // 大厅玩家列表
+let game = null;        // 游戏状态快照
+let screen = 'join';
+let sneaky = false;     // 摸鱼模式
+let selectedCardId = null;
+let colorForCardId = null;  // 等待选色的牌
+let handRects = [];     // 手牌矩形（点击检测）
+let lastError = '';
+
+// ==================== 常量 ====================
+const COLOR_HEX = { red: '#ef4444', yellow: '#eab308', blue: '#3b82f6', green: '#22c55e' };
+const COLOR_CN = { red: '红', yellow: '黄', blue: '蓝', green: '绿' };
+const VALUE_CN = { draw2: '+2', reverse: '反转', skip: '跳过', wild: '万能', wild4: '万能+4' };
+
+// ==================== 连接 ====================
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(proto + location.host);
+  ws.onopen = () => {};
+  ws.onmessage = (e) => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    onMessage(msg);
+  };
+  ws.onclose = () => {
+    // 掉线提示
+    if (screen !== 'join') {
+      showError('连接已断开，请刷新页面重新加入');
+    }
+  };
+}
+
+function send(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+// ==================== 消息处理 ====================
+function onMessage(msg) {
+  switch (msg.type) {
+    case 'welcome':
+      selfId = msg.clientId;
+      break;
+    case 'joined':
+      myNickname = msg.player.nickname;
+      isHost = msg.player.isHost;
+      showScreen('lobby');
+      break;
+    case 'roomUpdate':
+      room = msg;
+      updateLobbyUI();
+      break;
+    case 'gameState':
+      game = msg;
+      updateGameUI();
+      break;
+    case 'error':
+      lastError = msg.message;
+      document.getElementById('join-error').textContent = msg.message;
+      alert(msg.message);
+      break;
+    case 'revealHand':
+      showReveal(msg);
+      break;
+  }
+}
+
+// ==================== 页面切换 ====================
+function showScreen(name) {
+  screen = name;
+  ['join', 'lobby', 'game'].forEach((s) => {
+    document.getElementById('screen-' + s).classList.toggle('hidden', s !== name);
+  });
+}
+
+function showError(text) {
+  document.getElementById('join-error').textContent = text;
+}
+
+// ==================== 大厅 ====================
+function updateLobbyUI() {
+  const btn = document.getElementById('btn-start');
+  const wait = document.getElementById('lobby-wait');
+  if (isHost) {
+    btn.classList.remove('hidden');
+    wait.classList.add('hidden');
+    const online = (room?.players || []).filter((p) => p.connected).length;
+    btn.disabled = online < 2;
+  } else {
+    btn.classList.add('hidden');
+    wait.classList.remove('hidden');
+  }
+  renderLobby();
+}
+
+function renderLobby() {
+  const cv = document.getElementById('lobby-canvas');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = sneaky ? '#ffffff' : '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+
+  const players = (room?.players || []).filter((p) => p.connected);
+  const cx = W / 2, cy = H / 2 - 20;
+  const radius = 170;
+
+  // 中央圆
+  ctx.beginPath();
+  ctx.arc(cx, cy, 92, 0, Math.PI * 2);
+  ctx.fillStyle = sneaky ? '#f5f5f5' : 'rgba(255,255,255,.05)';
+  ctx.fill();
+  ctx.strokeStyle = sneaky ? '#ccc' : 'rgba(255,255,255,.2)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = sneaky ? '#000' : '#eab308';
+  ctx.font = '900 40px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UNO', cx, cy - 6);
+  ctx.fillStyle = sneaky ? '#555' : '#94a3b8';
+  ctx.font = '15px sans-serif';
+  ctx.fillText((room?.players || []).filter(p=>p.connected).length + '/' + (room?.maxPlayers || 10), cx, cy + 28);
+
+  const n = Math.max(players.length, 1);
+  players.forEach((p, i) => {
+    const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+    drawAvatar(ctx, x, y, 64, p.nickname, sneaky);
+    if (p.isHost) {
+      ctx.font = '22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('👑', x, y - 40);
+    }
+    ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    const label = p.nickname + (p.id === selfId ? '（我）' : '');
+    ctx.fillText(label, x, y + 48);
+  });
+}
+
+// ==================== 像素头像 ====================
+function hashStr(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+function drawAvatar(ctx, x, y, size, name, textMode) {
+  const seed = hashStr(name);
+  const palette = ['#ef4444', '#eab308', '#3b82f6', '#22c55e', '#a855f7', '#ec4899', '#f97316', '#14b8a6'];
+  const main = palette[seed % palette.length];
+
+  // 圆形底
+  ctx.beginPath();
+  ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+  ctx.fillStyle = textMode ? '#eee' : 'rgba(255,255,255,.1)';
+  ctx.fill();
+
+  // 像素图案（8x8 对称）
+  const grid = [];
+  for (let r = 0; r < 8; r++) {
+    grid[r] = [];
+    for (let c = 0; c < 4; c++) {
+      const v = ((seed >> (r * 4 + c)) & 1) === 1;
+      grid[r][c] = v;
+      grid[r][7 - c] = v;
+    }
+  }
+  const cell = size / 8;
+  const ox = x - size / 2, oy = y - size / 2;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (grid[r][c]) {
+        ctx.fillStyle = textMode ? '#333' : main;
+        ctx.fillRect(ox + c * cell, oy + r * cell, cell + 0.5, cell + 0.5);
+      }
+    }
+  }
+
+  // 首字（像素图案之上，居中）
+  ctx.fillStyle = textMode ? '#000' : '#fff';
+  ctx.font = 'bold ' + Math.floor(size / 2.4) + 'px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name[0] || '?', x, y + 1);
+  ctx.textBaseline = 'alphabetic';
+}
+
+// ==================== 游戏桌面 ====================
+function updateGameUI() {
+  if (!game) return;
+
+  // 切到游戏画面
+  if (game.phase === 'playing' || game.phase === 'ended') {
+    if (screen !== 'game') showScreen('game');
+  } else if (game.phase === 'lobby') {
+    if (screen !== 'lobby') showScreen('lobby');
+  }
+
+  const isMyTurn = game.currentTurnId === selfId && game.phase === 'playing';
+  const hint = document.getElementById('turn-hint');
+
+  if (game.phase === 'ended') {
+    const me = game.players.find((p) => p.id === selfId);
+    hint.textContent = game.winner ? '🏆 ' + game.winner.nickname + ' 获胜！' : '本局结束';
+    if (isHost) hint.textContent += '（点击"开始游戏"再来一局）';
+  } else if (game.pendingChallenge && game.currentTurnId === selfId) {
+    hint.textContent = '轮到你：质疑或接受惩罚';
+  } else if (isMyTurn) {
+    hint.textContent = '轮到你出牌';
+  } else {
+    const cur = game.players.find((p) => p.id === game.currentTurnId);
+    hint.textContent = cur ? '等待 ' + cur.nickname + ' 出牌...' : '';
+  }
+
+  // 摸牌后等待决定
+  const passBtn = document.getElementById('btn-pass');
+  if (game.awaitingDrawPlay) {
+    passBtn.classList.remove('hidden');
+  } else {
+    passBtn.classList.add('hidden');
+  }
+
+  // 质疑弹窗
+  if (game.pendingChallenge && game.currentTurnId === selfId && game.phase === 'playing') {
+    showModal('modal-challenge');
+  } else {
+    closeModal('modal-challenge');
+  }
+
+  // 选色弹窗（开局万能牌）
+  if (game.pendingColor === selfId) {
+    colorForCardId = null;
+    showModal('modal-color');
+  }
+
+  renderGame();
+}
+
+function renderGame() {
+  const cv = document.getElementById('game-canvas');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = sneaky ? '#ffffff' : '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+  if (!game) return;
+
+  // 顶部：玩家信息
+  const players = game.players;
+  const pw = 120;
+  const totalW = players.length * pw;
+  let px = (W - totalW) / 2 + pw / 2;
+  players.forEach((p) => {
+    const isTurn = p.id === game.currentTurnId;
+    drawAvatar(ctx, px, 52, 52, p.nickname, sneaky);
+    if (p.isDealer) {
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('庄', px + 30, 40);
+    }
+    if (isTurn) {
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(px, 52, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.nickname + (p.id === selfId ? '(我)' : ''), px, 92);
+    ctx.fillStyle = sneaky ? '#555' : '#94a3b8';
+    ctx.fillText(p.handCount + ' 张' + (p.saidUno ? ' UNO' : ''), px, 108);
+    px += pw;
+  });
+
+  // 中央：摸牌堆 + 弃牌堆 + 颜色
+  const midY = H / 2 - 10;
+  // 摸牌堆（牌背）
+  drawCardBack(ctx, W / 2 - 130, midY - 60, 88, 120, sneaky);
+  ctx.fillStyle = sneaky ? '#000' : '#e2e8f0';
+  ctx.font = '13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('摸牌堆 ' + game.deckCount, W / 2 - 130 + 44, midY + 80);
+
+  // 弃牌堆顶牌
+  if (game.topCard) {
+    drawCard(ctx, W / 2 + 40, midY - 60, 88, 120, game.topCard, game.currentColor, sneaky);
+  }
+  // 当前颜色
+  if (game.currentColor) {
+    ctx.fillStyle = COLOR_HEX[game.currentColor];
+    ctx.beginPath();
+    ctx.arc(W / 2 + 40 + 44, midY + 40, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = sneaky ? '#000' : '#fff';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('当前色', W / 2 + 40 + 44, midY + 74);
+  }
+  // 方向
+  ctx.font = '28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(game.direction === 1 ? '→' : '←', W / 2 + 84, midY + 40);
+
+  // 底部：手牌
+  drawHand(ctx, W, H);
+
+  // 日志（左侧）
+  const log = game.log || [];
+  ctx.textAlign = 'left';
+  ctx.font = '12px sans-serif';
+  ctx.fillStyle = sneaky ? '#555' : '#64748b';
+  log.slice(0, 8).forEach((l, i) => {
+    ctx.fillText(l.text, 12, 140 + i * 18);
+  });
+}
+
+function drawHand(ctx, W, H) {
+  handRects = [];
+  const hand = game.hand || [];
+  if (hand.length === 0) return;
+
+  const cw = 72, ch = 100;
+  const gap = 8;
+  const totalW = hand.length * (cw + gap) - gap;
+  let x = (W - totalW) / 2;
+  const y = H - ch - 30;
+
+  hand.forEach((card) => {
+    const playable = (game.playableCards || []).includes(card.id);
+    const selected = card.id === selectedCardId;
+    const dy = selected ? -22 : 0;
+    drawCard(ctx, x, y + dy, cw, ch, card, game.currentColor, sneaky, !playable);
+    handRects.push({ id: card.id, x, y: y + dy, w: cw, h: ch });
+    x += cw + gap;
+  });
+}
+
+function drawCardBack(ctx, x, y, w, h, textMode) {
+  ctx.fillStyle = textMode ? '#ddd' : '#1e293b';
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = textMode ? '#999' : '#334155';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = textMode ? '#666' : '#eab308';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('U', x + w / 2, y + h / 2 + 8);
+}
+
+function drawCard(ctx, x, y, w, h, card, currentColor, textMode, dim) {
+  const isWild = card.value === 'wild' || card.value === 'wild4';
+  ctx.save();
+  if (dim) ctx.globalAlpha = 0.3;
+
+  // 卡底
+  ctx.fillStyle = textMode ? '#ffffff' : '#fff';
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = textMode ? '#999' : '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (textMode) {
+    // 摸鱼模式：纯文字
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    const label = isWild ? VALUE_CN[card.value] : (COLOR_CN[card.color] || '') + ' ' + (VALUE_CN[card.value] || card.value);
+    ctx.fillText(label, x + w / 2, y + h / 2 + 5);
+    ctx.restore();
+    return;
+  }
+
+  if (isWild) {
+    // 万能牌：四色
+    const colors = ['#ef4444', '#eab308', '#3b82f6', '#22c55e'];
+    colors.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y + h / 2, 26, (i / 4) * Math.PI * 2, ((i + 1) / 4) * Math.PI * 2);
+      ctx.lineTo(x + w / 2, y + h / 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(card.value === 'wild4' ? '+4' : 'W', x + w / 2, y + h / 2 + 7);
+  } else {
+    const c = COLOR_HEX[card.color];
+    // 左上角
+    ctx.fillStyle = c;
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(VALUE_CN[card.value] || card.value, x + 8, y + 26);
+    // 中央大符号
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(VALUE_CN[card.value] || card.value, x + w / 2, y + h / 2 + 12);
+    // 中央椭圆
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + h / 2 + 12, 24, 30, -0.3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// ==================== 交互 ====================
+document.getElementById('btn-join').addEventListener('click', () => {
+  const nick = document.getElementById('nickname').value.trim();
+  if (!nick) { showError('昵称不能为空'); return; }
+  if (!ws || ws.readyState !== 1) connect();
+  const doJoin = () => send({ type: 'join', nickname: nick });
+  if (ws.readyState === 1) doJoin();
+  else ws.onopen = doJoin;
+});
+document.getElementById('nickname').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('btn-join').click();
+});
+
+function leaveRoom() {
+  send({ type: 'leave' });
+  ws.close();
+  location.reload();
+}
+document.getElementById('btn-leave-lobby').addEventListener('click', leaveRoom);
+document.getElementById('btn-leave-game').addEventListener('click', leaveRoom);
+
+document.getElementById('btn-start').addEventListener('click', () => {
+  send({ type: game && game.phase === 'ended' ? 'nextRound' : 'start' });
+});
+
+document.getElementById('btn-draw').addEventListener('click', () => {
+  send({ type: 'draw' });
+});
+
+document.getElementById('btn-pass').addEventListener('click', () => {
+  send({ type: 'pass' });
+  selectedCardId = null;
+});
+
+document.getElementById('btn-uno').addEventListener('click', () => {
+  send({ type: 'uno' });
+});
+
+document.getElementById('btn-challenge').addEventListener('click', () => {
+  send({ type: 'challenge' });
+});
+document.getElementById('btn-accept-penalty').addEventListener('click', () => {
+  send({ type: 'acceptChallenge' });
+});
+
+// 规则/摸鱼按钮
+function toggleSneaky() {
+  sneaky = !sneaky;
+  document.body.classList.toggle('sneaky', sneaky);
+  renderLobby();
+  renderGame();
+}
+document.getElementById('btn-sneaky-lobby').addEventListener('click', toggleSneaky);
+document.getElementById('btn-sneaky-game').addEventListener('click', toggleSneaky);
+
+function openRules() { showModal('modal-rules'); }
+document.getElementById('btn-rules-lobby').addEventListener('click', openRules);
+document.getElementById('btn-rules-game').addEventListener('click', openRules);
+
+// ==================== 选色 ====================
+function pickColor(color) {
+  closeModal('modal-color');
+  if (colorForCardId != null) {
+    // 出万能牌
+    send({ type: 'play', cardId: colorForCardId, color });
+    colorForCardId = null;
+    selectedCardId = null;
+  } else {
+    // 开局选色
+    send({ type: 'chooseColor', color });
+  }
+}
+
+// ==================== 手牌点击 ====================
+document.getElementById('game-canvas').addEventListener('click', (e) => {
+  if (!game || game.phase !== 'playing') return;
+  const rect = e.target.getBoundingClientRect();
+  const scaleX = e.target.width / rect.width;
+  const scaleY = e.target.height / rect.height;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top) * scaleY;
+
+  for (const r of handRects) {
+    if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+      const card = game.hand.find((c) => c.id === r.id);
+      if (!card) continue;
+      const playable = (game.playableCards || []).includes(card.id);
+      if (!playable) {
+        selectedCardId = null;
+        renderGame();
+        return;
+      }
+      if (card.value === 'wild' || card.value === 'wild4') {
+        colorForCardId = card.id;
+        selectedCardId = card.id;
+        showModal('modal-color');
+        renderGame();
+        return;
+      }
+      // 普通牌：直接出
+      selectedCardId = card.id;
+      send({ type: 'play', cardId: card.id });
+      selectedCardId = null;
+      renderGame();
+      return;
+    }
+  }
+});
+
+// ==================== 弹窗工具 ====================
+function showModal(id) { document.getElementById(id).classList.remove('hidden'); }
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+function showReveal(msg) {
+  const p = game?.players?.find((x) => x.id === msg.playerId);
+  const name = p ? p.nickname : '该玩家';
+  let html = '<b>' + name + '</b> 的手牌：<br><br>';
+  for (const c of msg.hand) {
+    const label = (c.value === 'wild' || c.value === 'wild4')
+      ? VALUE_CN[c.value]
+      : (COLOR_CN[c.color] || '') + ' ' + (VALUE_CN[c.value] || c.value);
+    html += '[' + label + '] ';
+  }
+  document.getElementById('reveal-body').innerHTML = html;
+  showModal('modal-reveal');
+}
+
+// ==================== 渲染循环 ====================
+function loop() {
+  if (screen === 'lobby') renderLobby();
+  else if (screen === 'game') renderGame();
+  requestAnimationFrame(loop);
+}
+
+// ==================== 启动 ====================
+connect();
+loop();
+</script>
+</body>
+</html>
