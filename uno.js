@@ -497,6 +497,7 @@ class UnoGame {
     const pendingChallenge = this.pendingChallenge;
     const { targetId, challengerId } = pendingChallenge;
     if (playerId !== challengerId) return { ok: false, error: '只有被 +4 打中的玩家才能质疑' };
+    if (this.unoWindow && this.unoWindow.playerId !== playerId) this.unoWindow = null;
 
     const target = this.getPlayer(targetId);
     const challenger = this.getPlayer(challengerId);
@@ -530,6 +531,7 @@ class UnoGame {
   acceptChallenge(playerId) {
     if (!this.pendingChallenge) return { ok: false, error: '当前无待处理惩罚' };
     if (playerId !== this.pendingChallenge.challengerId) return { ok: false, error: '不是你' };
+    if (this.unoWindow && this.unoWindow.playerId !== playerId) this.unoWindow = null;
     this.pendingChallenge = null;
     const idx = this.getPlayerIndex(playerId);
     this.drawCards(idx, 4);
