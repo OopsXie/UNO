@@ -21,7 +21,7 @@ const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
 const HAND_SIZE = 7;
 
-/** 构建标准牌组；空白牌为可自定义牌，默认不进入本局抽牌堆 */
+/** 构建 108 张标准 UNO 牌组 */
 function buildDeck() {
   const deck = [];
   let id = 0;
@@ -40,8 +40,6 @@ function buildDeck() {
     deck.push({ id: id++, color: null, value: 'wild' });
     deck.push({ id: id++, color: null, value: 'wild4' });
   }
-  // 4 张空白牌属于 112 张包装内容；官方说明用于替换缺牌或书写自定义规则，默认不加入标准抽牌堆。
-  for (let i = 0; i < 4; i++) deck.push({ id: id++, color: null, value: 'blank' });
   return deck;
 }
 
@@ -53,13 +51,11 @@ function shuffle(arr) {
   return arr;
 }
 
-/** 抽庄家用的点数：数字牌按面值，功能牌按规则牌面分值 */
+/** 抽庄用：数字牌按面值，功能牌按 0 计算；与胜负积分无关 */
 function pointValue(card) {
   const n = Number(card.value);
   if (!Number.isNaN(n)) return n;
-  if (['draw2', 'reverse', 'skip'].includes(card.value)) return 20;
-  if (['wild', 'wild4'].includes(card.value)) return 50;
-  return 0; // 空白牌仅作替换牌/自定义规则牌时使用
+  return 0;
 }
 
 class UnoGame {
@@ -130,7 +126,7 @@ class UnoGame {
       return { ok: false, error: `至少 ${MIN_PLAYERS} 人才能开始` };
     }
 
-    this.deck = shuffle(buildDeck().filter((card) => card.value !== 'blank'));
+    this.deck = shuffle(buildDeck());
     this.discard = [];
     this.direction = 1;
     this.phase = 'playing';
