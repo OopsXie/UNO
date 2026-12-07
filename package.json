@@ -5,8 +5,7 @@
   "description": "UNO LAN - 局域网联机 UNO（服务器权威）",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "node server.js"
   },
   "dependencies": {
     "express": "^4.19.2",
